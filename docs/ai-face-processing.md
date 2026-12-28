@@ -22,7 +22,7 @@ The application expects these Supabase functions to exist:
 - \`withdraw_face_search_consent\`
 - \`assign_face_embedding_to_group\` (provided in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`)
 
-The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`.
+The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`. Migration \`202612280003_harden_face_withdrawal_concurrency.sql\` serializes grouping and withdrawal on the consent row and cancels queued and processing jobs. Migration \`202612280004_limit_claims_to_supported_face_jobs.sql\` limits the current claim RPC to \`generate_embeddings\`, the only job type implemented by this worker.
 
 These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these two files alone cannot initialize an empty Supabase project.
 
@@ -59,7 +59,7 @@ The provider URL must accept an authenticated JSON POST:
 }
 \`\`\`
 
-The worker applies the photographer-selected normalized rectangle to the oriented source image, resizes the crop to fit within 1024 × 1024 pixels, and sends only that crop. In the provider request, face_region is the full crop (0, 0, 1, 1). The provider must not attempt to identify other people or retain the crop, and must return a response no larger than 64 KB:
+The worker applies the photographer-selected normalized rectangle to the oriented source image, resizes the crop to fit within 1024 × 1024 pixels, and sends only that crop. The response body is read as a stream with a hard 64 KB byte limit. In the provider request, face_region is the full crop (0, 0, 1, 1). The provider must not attempt to identify other people or retain the crop, and must return a response no larger than 64 KB:
 
 \`\`\`json
 {
@@ -82,7 +82,7 @@ Send:
 
 \`Authorization: Bearer <FACE_PROCESSING_WORKER_SECRET>\`
 
-Call it from a trusted scheduler or queue runner, not from a public browser. A scheduler should invoke it repeatedly while queued jobs exist, with a sensible interval and concurrency limit. Start with one concurrent worker until the Supabase claim and provider throughput have been load-tested.
+The current claim RPC only claims \`generate_embeddings\` jobs. Other job types, including \`delete_subject_data\`, remain queued until a dedicated worker and deletion workflow are implemented. Do not interpret a queued deletion job as completed deletion. Call the worker from a trusted scheduler or queue runner, not from a public browser. A scheduler should invoke it repeatedly while queued jobs exist, with a sensible interval and concurrency limit. Start with one concurrent worker until the Supabase claim and provider throughput have been load-tested.
 
 ## Security behavior
 
@@ -90,7 +90,7 @@ Call it from a trusted scheduler or queue runner, not from a public browser. A s
 - Service-role access is used only in server routes after authorization or in the secret-protected worker.
 - Face processing jobs require a consent ID and a manually selected region.
 - Consent status and expiry are checked before provider invocation and again by the database save/group functions.
-- Withdrawal invokes the database cleanup RPC, which cancels queued jobs and removes embeddings linked to that consent. The worker rechecks consent before retrying.
+- Withdrawal invokes the database cleanup RPC, which cancels queued and processing jobs and removes embeddings linked to that consent. The worker rechecks consent before retrying. An already in-flight provider request cannot be remotely recalled, but its database save/group operations are rejected after withdrawal commits.
 - The grouping RPC compares only embeddings belonging to the exact same consent record, with active, unexpired consent and the same model name/version. Face groups are structurally linked to that consent record.
 - Grouping is similarity-based and can make mistakes. Photographer review is required before exposing groups to clients.
 
