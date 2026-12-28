@@ -132,7 +132,7 @@ export default function GalleryFaceConsentManager({ galleryId }: Props) {
         <div>
           <h2 className="text-lg font-semibold text-[#171717]">AI face search consent</h2>
           <p className="mt-1 max-w-2xl text-sm text-[#77766f]">
-            Keep an anonymous consent record for each person. Face processing is not enabled by this panel.
+            Keep an anonymous consent record for each person. Processing is available only after documented consent and a photographer manually selects that person's face.
           </p>
         </div>
         <button
@@ -225,7 +225,7 @@ export default function GalleryFaceConsentManager({ galleryId }: Props) {
         </div>
       )}
       <p className="mt-4 text-xs text-[#99958c]">
-        Withdrawn records remain as a consent audit record. The withdrawal database function cancels queued jobs and deletes embeddings associated with that consent. A worker must still recheck consent before saving any result.
+        Withdrawn records remain as a consent audit record. The withdrawal database function cancels queued jobs and deletes embeddings associated with that consent. Running jobs recheck consent before saving or completing.
       </p>
     </section>
   );
