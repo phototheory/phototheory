@@ -101,7 +101,17 @@ async function authorizeGallery(galleryId: string) {
     .eq("status", "active")
     .maybeSingle();
 
-  if (membershipError || !membership) {
+  if (membershipError) {
+    console.error("Gallery studio membership lookup failed:", membershipError);
+    return {
+      error: jsonResponse(
+        { success: false, error: "Unable to verify studio access." },
+        500
+      ),
+    };
+  }
+
+  if (!membership) {
     return {
       error: jsonResponse(
         { success: false, error: "Studio access denied." },
