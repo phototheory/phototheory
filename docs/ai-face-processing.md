@@ -57,7 +57,7 @@ The provider URL must accept an authenticated JSON POST:
 }
 \`\`\`
 
-The worker applies the photographer-selected normalized rectangle to the oriented source image and sends only that crop. In the provider request, face_region is the full crop (0, 0, 1, 1). The provider must not attempt to identify other people or retain the crop, and must return:
+The worker applies the photographer-selected normalized rectangle to the oriented source image, resizes the crop to fit within 1024 × 1024 pixels, and sends only that crop. In the provider request, face_region is the full crop (0, 0, 1, 1). The provider must not attempt to identify other people or retain the crop, and must return a response no larger than 64 KB:
 
 \`\`\`json
 {
@@ -72,7 +72,7 @@ The provider/model must be approved for commercial biometric processing, data re
 
 ## Triggering the worker
 
-The worker processes one job per request:
+Before claiming a job, the worker recovers jobs left in `processing` for more than three minutes. Jobs with withdrawn or expired consent are cancelled; jobs that exhausted their attempts are marked failed; other abandoned jobs are returned to the queue. The worker processes one job per request:
 
 \`POST /api/internal/face-processing/worker\`
 
