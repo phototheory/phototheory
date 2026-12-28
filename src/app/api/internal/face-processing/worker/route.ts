@@ -59,6 +59,8 @@ export async function POST(request: NextRequest) {
 
   const providerUrl = process.env.FACE_EMBEDDING_PROVIDER_URL;
   const providerToken = process.env.FACE_EMBEDDING_PROVIDER_TOKEN;
+  const modelName = process.env.FACE_EMBEDDING_MODEL_NAME || "insightface";
+  const modelVersion = process.env.FACE_EMBEDDING_MODEL_VERSION || "buffalo_l";
   if (!providerUrl || !providerToken) {
     return response({ success: false, error: "Face embedding provider is not configured." }, 503);
   }
@@ -154,7 +156,7 @@ export async function POST(request: NextRequest) {
         image_base64: Buffer.from(await imageBlob.arrayBuffer()).toString("base64"),
         mime_type: photo.mime_type,
         face_region: faceRegion,
-        model: "insightface-buffalo_l",
+        model: `${modelName}-${modelVersion}`,
         embedding_dimensions: 512,
       }),
       signal: AbortSignal.timeout(45_000),
@@ -206,8 +208,8 @@ export async function POST(request: NextRequest) {
         p_face_index: faceIndex,
         p_face_region: faceRegion,
         p_quality_score: quality,
-        p_model_name: "insightface",
-        p_model_version: "buffalo_l",
+        p_model_name: modelName,
+        p_model_version: modelVersion,
       });
       if (saveError) throw new Error(saveError.message || "Unable to save the face embedding.");
 
