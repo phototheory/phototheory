@@ -237,17 +237,21 @@ async function authorizeRequest(
 
   if (galleryStatusError) {
     console.error("Public gallery status lookup failed:", galleryStatusError);
-    return jsonResponse(
-      { success: false, error: "Unable to validate gallery access." },
-      500
-    );
+    return {
+      error: jsonResponse(
+        { success: false, error: "Unable to validate gallery access." },
+        500
+      ),
+    };
   }
 
   if (!activeGallery || activeGallery.status === "archived") {
-    return jsonResponse(
-      { success: false, error: "Gallery is unavailable." },
-      404
-    );
+    return {
+      error: jsonResponse(
+        { success: false, error: "Gallery is unavailable." },
+        404
+      ),
+    };
   }
 
   const expiryStatus = getExpiryStatus(share.expires_at);
