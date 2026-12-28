@@ -222,28 +222,36 @@ export async function POST(request: NextRequest) {
 
     // Reuse an embedding for this exact consent and selected region if a prior attempt
     // saved it before a transient grouping or job-status failure.
-    const { data: existingEmbeddings, error: existingEmbeddingError } = await admin
-      .from("face_embeddings")
-      .select("id, consent_id, face_index, face_region")
-      .eq("studio_id", job.studio_id)
-      .eq("gallery_id", job.gallery_id)
-      .eq("photo_id", job.photo_id);
+    let savedEmbedding: { id: string } | null = null;
 
-    if (existingEmbeddingError) throw new Error("Unable to check for a previously saved embedding.");
+    // Allocate the photo-wide face_index with bounded retries. Two workers can
+    // process different consenting subjects in the same photo concurrently.
+    for (let allocationAttempt = 0; allocationAttempt < 5 && !savedEmbedding; allocationAttempt += 1) {
+      const { data: existingEmbeddings, error: existingEmbeddingError } = await admin
+        .from("face_embeddings")
+        .select("id, consent_id, face_index, face_region")
+        .eq("studio_id", job.studio_id)
+        .eq("gallery_id", job.gallery_id)
+        .eq("photo_id", job.photo_id);
 
-    const sameRegion = (existingEmbeddings ?? []).find((item) =>
-      item.consent_id === job.consent_id
-      && sameFaceRegion(item.face_region, faceRegion)
-    );
+      if (existingEmbeddingError) throw new Error("Unable to check for a previously saved embedding.");
 
-    let savedEmbedding: { id: string } | null = sameRegion ? { id: sameRegion.id } : null;
-    if (!savedEmbedding) {
+      const sameRegion = (existingEmbeddings ?? []).find((item) =>
+        item.consent_id === job.consent_id
+        && sameFaceRegion(item.face_region, faceRegion)
+      );
+
+      if (sameRegion) {
+        savedEmbedding = { id: sameRegion.id };
+        break;
+      }
+
       const usedIndexes = new Set((existingEmbeddings ?? []).map((item) => item.face_index));
       let faceIndex = 0;
       while (usedIndexes.has(faceIndex) && faceIndex < 100) faceIndex += 1;
       if (faceIndex >= 100) throw new Error("This photo already has the maximum number of selected faces.");
 
-      // This RPC locks consent first and rechecks consent and job state before inserting.
+      // The database RPC rechecks consent and job state before inserting.
       const { error: saveError } = await admin.rpc("save_face_embedding_for_job", {
         p_job_id: job.id,
         p_embedding: "[" + result.embedding.join(",") + "]",
@@ -253,7 +261,13 @@ export async function POST(request: NextRequest) {
         p_model_name: modelName,
         p_model_version: modelVersion,
       });
-      if (saveError) throw new Error(saveError.message || "Unable to save the face embedding.");
+
+      if (saveError) {
+        if (saveError.code === "23505" || /duplicate key|unique constraint/i.test(saveError.message ?? "")) {
+          continue;
+        }
+        throw new Error(saveError.message || "Unable to save the face embedding.");
+      }
 
       const { data: saved, error: embeddingLookupError } = await admin
         .from("face_embeddings")
@@ -269,6 +283,10 @@ export async function POST(request: NextRequest) {
         throw new Error("Embedding was saved but could not be located for grouping.");
       }
       savedEmbedding = saved;
+    }
+
+    if (!savedEmbedding) {
+      throw new Error("Unable to allocate a unique face index after concurrent processing.");
     }
 
     const { error: groupingError } = await admin.rpc("assign_face_embedding_to_group", {
