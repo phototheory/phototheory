@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import { isActiveStudioAssignee } from "@/lib/studios/members";
 
 const UUID_REGEX =
@@ -105,7 +106,15 @@ async function getAuthorizedContext(
       .eq("status", "active")
       .maybeSingle();
 
-  if (membershipError || !membership) {
+  if (membershipError) {
+    console.error("Project studio membership lookup failed:", membershipError);
+    return {
+      error: "Unable to verify studio membership.",
+      status: 500,
+    } as const;
+  }
+
+  if (!membership) {
     return {
       error: "You do not have access to this studio.",
       status: 403,
@@ -210,12 +219,10 @@ export async function POST(
       );
     }
 
-    let body: Record<string, unknown>;
+    const body = await parsePublicJsonBody(request, 16 * 1024);
 
-    try {
-      body = await request.json();
-    } catch {
-      return jsonError("Invalid JSON request body.");
+    if (!body) {
+      return jsonError("Invalid or oversized JSON request body.");
     }
 
     const title =

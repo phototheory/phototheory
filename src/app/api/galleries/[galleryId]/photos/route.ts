@@ -329,7 +329,7 @@ export async function PATCH(
       error: galleryError,
     } = await supabase
       .from("galleries")
-      .select("id, studio_id")
+      .select("id, studio_id, status")
       .eq("id", galleryId)
       .maybeSingle();
 
@@ -379,6 +379,13 @@ export async function PATCH(
       return jsonResponse(
         { success: false, error: "Gallery not found." },
         404
+      );
+    }
+
+    if (gallery.status === "archived") {
+      return jsonResponse(
+        { success: false, error: "Archived galleries cannot be modified." },
+        409
       );
     }
 

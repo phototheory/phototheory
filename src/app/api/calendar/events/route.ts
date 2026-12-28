@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import { notifyCalendarEventAssigned } from "@/lib/notifications/calendar-event-assignment";
 
 const UUID_REGEX =
@@ -29,119 +30,6 @@ const WRITE_ROLES = ["owner", "admin", "photographer"];
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REMINDER_MINUTES = 525600;
-
-type JsonBodyResult =
-  | { success: true; body: Record<string, unknown> }
-  | { success: false; error: string };
-
-async function readJsonBody(
-  request: NextRequest
-): Promise<JsonBodyResult> {
-  const contentType = request.headers.get("content-type") ?? "";
-
-  if (!contentType.toLowerCase().includes("application/json")) {
-    return {
-      success: false,
-      error: "Content-Type must be application/json.",
-    };
-  }
-
-  const contentLength = request.headers.get("content-length");
-
-  if (contentLength !== null) {
-    const length = Number(contentLength);
-
-    if (!Number.isSafeInteger(length) || length < 0) {
-      return {
-        success: false,
-        error: "Invalid request content length.",
-      };
-    }
-
-    if (length > MAX_BODY_BYTES) {
-      return {
-        success: false,
-        error: "Request body is too large.",
-      };
-    }
-  }
-
-  if (!request.body) {
-    return {
-      success: false,
-      error: "Request body is required.",
-    };
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-
-      if (done) break;
-
-      totalBytes += value.byteLength;
-
-      if (totalBytes > MAX_BODY_BYTES) {
-        await reader.cancel();
-
-        return {
-          success: false,
-          error: "Request body is too large.",
-        };
-      }
-
-      chunks.push(value);
-    }
-  } catch {
-    return {
-      success: false,
-      error: "Unable to read request body.",
-    };
-  } finally {
-    reader.releaseLock();
-  }
-
-  try {
-    const combined = new Uint8Array(totalBytes);
-    let offset = 0;
-
-    for (const chunk of chunks) {
-      combined.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-
-    const text = new TextDecoder("utf-8", {
-      fatal: true,
-    }).decode(combined);
-
-    const parsed: unknown = JSON.parse(text);
-
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed)
-    ) {
-      return {
-        success: false,
-        error: "Invalid JSON request body.",
-      };
-    }
-
-    return {
-      success: true,
-      body: parsed as Record<string, unknown>,
-    };
-  } catch {
-    return {
-      success: false,
-      error: "Invalid JSON request body.",
-    };
-  }
-}
 
 function jsonResponse(
   body: Record<string, unknown>,
@@ -188,13 +76,11 @@ function optionalText(
 
 export async function POST(request: NextRequest) {
   try {
-    const parsedBody = await readJsonBody(request);
+    const body = await parsePublicJsonBody(request, MAX_BODY_BYTES);
 
-    if (!parsedBody.success) {
-      return errorResponse(parsedBody.error, 400);
+    if (!body) {
+      return errorResponse("Invalid or oversized JSON request body.", 400);
     }
-
-    const body = parsedBody.body;
     const studioId = body.studio_id;
 
     if (

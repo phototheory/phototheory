@@ -228,6 +228,32 @@ async function authorizeRequest(
     };
   }
 
+  const { data: activeGallery, error: galleryStatusError } = await admin
+    .from("galleries")
+    .select("id, status")
+    .eq("id", share.gallery_id)
+    .eq("studio_id", share.studio_id)
+    .maybeSingle();
+
+  if (galleryStatusError) {
+    console.error("Public gallery status lookup failed:", galleryStatusError);
+    return {
+      error: jsonResponse(
+        { success: false, error: "Unable to validate gallery access." },
+        500
+      ),
+    };
+  }
+
+  if (!activeGallery || activeGallery.status === "archived") {
+    return {
+      error: jsonResponse(
+        { success: false, error: "Gallery is unavailable." },
+        404
+      ),
+    };
+  }
+
   const expiryStatus = getExpiryStatus(share.expires_at);
 
   if (expiryStatus === "invalid") {

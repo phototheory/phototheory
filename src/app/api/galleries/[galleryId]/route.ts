@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -111,7 +112,17 @@ async function authorizeGallery(
       .eq("status", "active")
       .maybeSingle();
 
-  if (membershipError || !membership) {
+  if (membershipError) {
+    console.error("Gallery studio membership lookup failed:", membershipError);
+    return {
+      error: jsonResponse(
+        { success: false, error: "Unable to verify studio access." },
+        500
+      ),
+    };
+  }
+
+  if (!membership) {
     return {
       error: jsonResponse(
         { success: false, error: "Studio access denied." },
@@ -162,13 +173,11 @@ export async function PATCH(
       );
     }
 
-    let body: Record<string, unknown>;
+    const body = await parsePublicJsonBody(request, 32 * 1024);
 
-    try {
-      body = await request.json();
-    } catch {
+    if (!body) {
       return jsonResponse(
-        { success: false, error: "Invalid JSON request." },
+        { success: false, error: "Invalid or oversized JSON request." },
         400
       );
     }

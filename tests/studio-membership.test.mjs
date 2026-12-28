@@ -41,6 +41,7 @@ import {
 import {
   isJsonObject,
   parseCommentPage,
+  parsePublicJsonBody,
 } from "../src/lib/public-gallery/request-validation.ts";
 import {
   paginationRange,
@@ -510,4 +511,38 @@ test("validates image bytes against the declared MIME type", async () => {
     /content does not match/
   );
   assert.equal(MAX_IMAGE_SIZE, 25 * 1024 * 1024);
+});
+
+
+test("parses only bounded application/json object request bodies", async () => {
+  const validRequest = new Request("http://localhost/api/test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ recipientName: "Client" }),
+  });
+
+  assert.deepEqual(await parsePublicJsonBody(validRequest), {
+    recipientName: "Client",
+  });
+
+  const wrongContentType = new Request("http://localhost/api/test", {
+    method: "POST",
+    headers: { "content-type": "text/plain" },
+    body: JSON.stringify({ recipientName: "Client" }),
+  });
+  assert.equal(await parsePublicJsonBody(wrongContentType), null);
+
+  const malformedJson = new Request("http://localhost/api/test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{not-json",
+  });
+  assert.equal(await parsePublicJsonBody(malformedJson), null);
+
+  const oversizedRequest = new Request("http://localhost/api/test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ value: "x".repeat(9 * 1024) }),
+  });
+  assert.equal(await parsePublicJsonBody(oversizedRequest), null);
 });

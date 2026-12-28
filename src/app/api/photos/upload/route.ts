@@ -86,23 +86,34 @@ export async function POST(request: Request) {
   const { membership, error: membershipError } =
     await lookupActiveStudioMembership(supabase, user.id, studioId);
 
-  if (
-    membershipError ||
-    !hasStudioRole(membership, user.id, studioId, UPLOAD_ROLES)
-  ) {
+  if (membershipError) {
+    console.error("Photo upload membership lookup failed:", membershipError);
+    return errorResponse("Unable to verify studio access.", 500);
+  }
+
+  if (!hasStudioRole(membership, user.id, studioId, UPLOAD_ROLES)) {
     return errorResponse("You cannot upload photos to this studio.", 403);
   }
 
   // 4. Verify gallery belongs to the selected studio
   const { data: gallery, error: galleryError } = await supabase
     .from("galleries")
-    .select("id, studio_id")
+    .select("id, studio_id, status")
     .eq("id", galleryId)
     .eq("studio_id", studioId)
     .maybeSingle();
 
-  if (galleryError || !gallery) {
+  if (galleryError) {
+    console.error("Photo upload gallery lookup failed:", galleryError);
+    return errorResponse("Unable to verify gallery access.", 500);
+  }
+
+  if (!gallery) {
     return errorResponse("Gallery not found or access denied.", 404);
+  }
+
+  if (gallery.status === "archived") {
+    return errorResponse("Archived galleries cannot receive uploads.", 409);
   }
 
   // 5. Validate the actual image contents and generate derivatives

@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import {
   canManageClientArchive,
   isClientArchiveStatus,
@@ -8,6 +9,8 @@ import {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const MAX_CLIENT_PATCH_BODY_BYTES = 16 * 1024;
 
 const CLIENT_FIELDS = [
   "full_name",
@@ -62,7 +65,19 @@ async function authorize(studioId: string) {
     .eq("status", "active")
     .maybeSingle();
 
-  if (error || !membership) {
+  if (error) {
+    console.error("Client membership lookup failed:", error);
+
+    return {
+      supabase,
+      user,
+      membership: null,
+      error: "Unable to verify studio access.",
+      status: 500,
+    };
+  }
+
+  if (!membership) {
     return {
       supabase,
       user,
@@ -158,7 +173,17 @@ export async function PATCH(
 ) {
   try {
     const { clientId } = await context.params;
-    const body = await request.json();
+    const body = await parsePublicJsonBody(
+      request,
+      MAX_CLIENT_PATCH_BODY_BYTES
+    );
+
+    if (!body) {
+      return response(
+        { success: false, error: "Invalid or oversized JSON request body." },
+        400
+      );
+    }
 
     const studioId =
       typeof body.studioId === "string"

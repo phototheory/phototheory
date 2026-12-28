@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupActiveStudioMembership } from "@/lib/auth/studio-membership";
 import { paginationRange, parsePaginationPage } from "@/lib/pagination";
+import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import {
   isProjectSortField,
   isValidProjectClientId,
@@ -75,7 +76,17 @@ async function getAuthenticatedStudio(
   const { membership, error: membershipError } =
     await lookupActiveStudioMembership(supabase, user.id, studioId);
 
-  if (membershipError || !membership) {
+  if (membershipError) {
+    console.error("Project studio membership lookup failed:", membershipError);
+    return {
+      error: errorResponse("Unable to verify studio access.", 500),
+      supabase: null,
+      user: null,
+      studioId: null,
+    };
+  }
+
+  if (!membership) {
     return {
       error: errorResponse("Studio access denied.", 403),
       supabase: null,
@@ -274,12 +285,10 @@ export async function POST(request: NextRequest) {
     return errorResponse("Unable to access studio.", 500);
   }
 
-  let body: Record<string, unknown>;
+  const body = await parsePublicJsonBody(request, 64 * 1024);
 
-  try {
-    body = await request.json();
-  } catch {
-    return errorResponse("Invalid JSON request body.", 400);
+  if (!body) {
+    return errorResponse("Invalid or oversized JSON request body.", 400);
   }
 
   const name =
