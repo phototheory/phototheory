@@ -149,7 +149,7 @@ export async function POST(request: NextRequest) {
     const providerResponse = await fetch(providerUrl, {
       method: "POST",
       headers: {
-        "Authorization": \`Bearer \${providerToken}\`,
+        "Authorization": "Bearer " + providerToken,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -164,7 +164,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!providerResponse.ok) {
-      throw new Error(\`Face provider returned HTTP \${providerResponse.status}.\`);
+      throw new Error("Face provider returned HTTP " + providerResponse.status + ".");
     }
 
     const providerData: unknown = await providerResponse.json();
@@ -204,7 +204,7 @@ export async function POST(request: NextRequest) {
       // This RPC locks consent first and rechecks consent and job state before inserting.
       const { error: saveError } = await admin.rpc("save_face_embedding_for_job", {
         p_job_id: job.id,
-        p_embedding: \`[\${result.embedding.join(",")}]\`,
+        p_embedding: "[" + result.embedding.join(",") + "]",
         p_face_index: faceIndex,
         p_face_region: faceRegion,
         p_quality_score: quality,
