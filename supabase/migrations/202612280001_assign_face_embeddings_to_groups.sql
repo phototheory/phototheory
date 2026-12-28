@@ -332,3 +332,68 @@ revoke all on function public.complete_face_embedding_job(uuid) from public;
 revoke all on function public.complete_face_embedding_job(uuid) from anon;
 revoke all on function public.complete_face_embedding_job(uuid) from authenticated;
 grant execute on function public.complete_face_embedding_job(uuid) to service_role;
+
+
+-- Recover jobs left in processing after a worker crash or timeout.
+-- A three-minute lease is longer than the provider's 45-second request timeout.
+create or replace function public.recover_stale_face_search_jobs()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_recovered integer;
+begin
+  with stale_jobs as (
+    select
+      j.id,
+      (c.id is not null
+        and c.consent_status = 'granted'
+        and (c.expires_at is null or c.expires_at > pg_catalog.now())) as consent_active,
+      (j.attempts >= j.max_attempts) as attempts_exhausted
+    from public.face_search_jobs j
+    left join public.face_search_consents c
+      on c.id = j.consent_id
+     and c.studio_id = j.studio_id
+     and c.gallery_id = j.gallery_id
+    where j.status = 'processing'
+      and j.started_at < pg_catalog.now() - interval '3 minutes'
+    for update of j skip locked
+  ),
+  recovered as (
+    update public.face_search_jobs j
+    set status = case
+          when not s.consent_active then 'cancelled'
+          when s.attempts_exhausted then 'failed'
+          else 'queued'
+        end,
+        error_code = case
+          when not s.consent_active then 'consent_unavailable'
+          else 'worker_timeout'
+        end,
+        error_message = case
+          when not s.consent_active then 'Consent is missing, withdrawn or expired.'
+          else 'The worker did not finish before its processing lease expired.'
+        end,
+        started_at = null,
+        completed_at = case
+          when not s.consent_active or s.attempts_exhausted then pg_catalog.now()
+          else null
+        end,
+        scheduled_at = pg_catalog.now(),
+        updated_at = pg_catalog.now()
+    from stale_jobs s
+    where j.id = s.id
+    returning j.id
+  )
+  select pg_catalog.count(*)::integer into v_recovered from recovered;
+
+  return v_recovered;
+end;
+$function$;
+
+revoke all on function public.recover_stale_face_search_jobs() from public;
+revoke all on function public.recover_stale_face_search_jobs() from anon;
+revoke all on function public.recover_stale_face_search_jobs() from authenticated;
+grant execute on function public.recover_stale_face_search_jobs() to service_role;
