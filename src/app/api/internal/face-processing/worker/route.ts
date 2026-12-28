@@ -7,6 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+type FaceRegion = { x: number; y: number; width: number; height: number };
+
 type FaceJob = {
   id: string;
   studio_id: string;
@@ -44,6 +46,19 @@ function isFaceJob(value: unknown): value is FaceJob {
     && typeof job.status === "string"
     && typeof job.attempts === "number"
     && typeof job.max_attempts === "number";
+}
+
+function isFaceRegion(value: unknown): value is FaceRegion {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const region = value as Record<string, unknown>;
+  return ["x", "y", "width", "height"].every((key) =>
+    typeof region[key] === "number" && Number.isFinite(region[key])
+  ) && (region.x as number) >= 0
+    && (region.y as number) >= 0
+    && (region.width as number) > 0
+    && (region.height as number) > 0
+    && (region.x as number) + (region.width as number) <= 1
+    && (region.y as number) + (region.height as number) <= 1;
 }
 
 function sameFaceRegion(left: unknown, right: unknown) {
@@ -104,24 +119,25 @@ export async function POST(request: NextRequest) {
       return response({ success: false, error: "The claimed job is invalid." }, 500);
     }
     job = candidate;
+    const activeJob = candidate;
 
-    if (job.job_type !== "generate_embeddings" || !job.photo_id || !job.consent_id) {
+    if (activeJob.job_type !== "generate_embeddings" || !activeJob.photo_id || !activeJob.consent_id) {
       await admin.from("face_search_jobs").update({
         status: "failed",
         error_code: "unsupported_job_type",
         error_message: "This worker only processes explicitly selected face-embedding jobs.",
         completed_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-      }).eq("id", job.id).eq("status", "processing");
-      return response({ success: false, processed: true, jobId: job.id, error: "Unsupported face-processing job type." }, 409);
+      }).eq("id", activeJob.id).eq("status", "processing");
+      return response({ success: false, processed: true, jobId: activeJob.id, error: "Unsupported face-processing job type." }, 409);
     }
 
     const { data: consent, error: consentError } = await admin
       .from("face_search_consents")
       .select("id, consent_status, expires_at")
-      .eq("id", job.consent_id)
-      .eq("studio_id", job.studio_id)
-      .eq("gallery_id", job.gallery_id)
+      .eq("id", activeJob.consent_id)
+      .eq("studio_id", activeJob.studio_id)
+      .eq("gallery_id", activeJob.gallery_id)
       .maybeSingle();
 
     if (consentError || !consent || consent.consent_status !== "granted"
@@ -132,16 +148,16 @@ export async function POST(request: NextRequest) {
         error_message: "Consent is missing, withdrawn or expired.",
         completed_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-      }).eq("id", job.id).eq("status", "processing");
-      return response({ success: false, processed: true, jobId: job.id, error: "Consent is no longer active." }, 409);
+      }).eq("id", activeJob.id).eq("status", "processing");
+      return response({ success: false, processed: true, jobId: activeJob.id, error: "Consent is no longer active." }, 409);
     }
 
     const { data: photo, error: photoError } = await admin
       .from("photos")
       .select("storage_key, mime_type, processing_status")
-      .eq("id", job.photo_id)
-      .eq("studio_id", job.studio_id)
-      .eq("gallery_id", job.gallery_id)
+      .eq("id", activeJob.photo_id)
+      .eq("studio_id", activeJob.studio_id)
+      .eq("gallery_id", activeJob.gallery_id)
       .maybeSingle();
 
     if (photoError || !photo || photo.processing_status !== "ready" || !photo.storage_key) {
@@ -161,8 +177,8 @@ export async function POST(request: NextRequest) {
       throw new Error("The source photo exceeds the worker size limit.");
     }
 
-    const faceRegion = job.input_metadata?.face_region;
-    if (!faceRegion || typeof faceRegion !== "object" || Array.isArray(faceRegion)) {
+    const faceRegion = activeJob.input_metadata?.face_region;
+    if (!isFaceRegion(faceRegion)) {
       throw new Error("The job does not contain a manually selected face region.");
     }
 
@@ -230,14 +246,14 @@ export async function POST(request: NextRequest) {
       const { data: existingEmbeddings, error: existingEmbeddingError } = await admin
         .from("face_embeddings")
         .select("id, consent_id, face_index, face_region")
-        .eq("studio_id", job.studio_id)
-        .eq("gallery_id", job.gallery_id)
-        .eq("photo_id", job.photo_id);
+        .eq("studio_id", activeJob.studio_id)
+        .eq("gallery_id", activeJob.gallery_id)
+        .eq("photo_id", activeJob.photo_id);
 
       if (existingEmbeddingError) throw new Error("Unable to check for a previously saved embedding.");
 
       const sameRegion = (existingEmbeddings ?? []).find((item) =>
-        item.consent_id === job.consent_id
+        item.consent_id === activeJob.consent_id
         && sameFaceRegion(item.face_region, faceRegion)
       );
 
@@ -253,7 +269,7 @@ export async function POST(request: NextRequest) {
 
       // The database RPC rechecks consent and job state before inserting.
       const { error: saveError } = await admin.rpc("save_face_embedding_for_job", {
-        p_job_id: job.id,
+        p_job_id: activeJob.id,
         p_embedding: "[" + result.embedding.join(",") + "]",
         p_face_index: faceIndex,
         p_face_region: faceRegion,
@@ -272,10 +288,10 @@ export async function POST(request: NextRequest) {
       const { data: saved, error: embeddingLookupError } = await admin
         .from("face_embeddings")
         .select("id")
-        .eq("studio_id", job.studio_id)
-        .eq("gallery_id", job.gallery_id)
-        .eq("photo_id", job.photo_id)
-        .eq("consent_id", job.consent_id)
+        .eq("studio_id", activeJob.studio_id)
+        .eq("gallery_id", activeJob.gallery_id)
+        .eq("photo_id", activeJob.photo_id)
+        .eq("consent_id", activeJob.consent_id)
         .eq("face_index", faceIndex)
         .maybeSingle();
 
@@ -296,11 +312,11 @@ export async function POST(request: NextRequest) {
     if (groupingError) throw new Error(groupingError.message || "Unable to assign the face to a group.");
 
     const { error: completeError } = await admin.rpc("complete_face_embedding_job", {
-      p_job_id: job.id,
+      p_job_id: activeJob.id,
     });
     if (completeError) throw new Error(completeError.message || "Consent was withdrawn before the job could be completed.");
 
-    return response({ success: true, processed: true, jobId: job.id, message: "Selected face processed and grouped." });
+    return response({ success: true, processed: true, jobId: activeJob.id, message: "Selected face processed and grouped." });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown worker error.";
     console.error("Face processing worker failed:", job?.id, message);
