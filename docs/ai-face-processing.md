@@ -22,9 +22,11 @@ The application expects these Supabase functions to exist:
 - \`withdraw_face_search_consent\`
 - \`assign_face_embedding_to_group\` (provided in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`)
 
-The first four functions were created and tested manually in the PHOTOTHEORY Supabase project during development. Their SQL definitions must also be placed in version-controlled migrations before this feature is deployed to another Supabase project. Do not assume this repository migration recreates those four functions.
+The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`.
 
-Run the new grouping migration in Supabase SQL Editor before enabling the worker. It uses the existing \`extensions.vector(512)\` embedding column and pgvector cosine-distance operator.
+These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these two files alone cannot initialize an empty Supabase project.
+
+For the existing development project, if the grouping migration has already been applied, do not rerun it. Apply only the new core-RPC migration, then verify the function signatures and service-role-only execute grants. For a new project, first provision the complete base schema and required extensions, then apply these feature migrations in timestamp order.
 
 ## Worker environment
 
