@@ -1,0 +1,236 @@
+import { NextRequest, NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+type FaceJob = {
+  id: string;
+  studio_id: string;
+  gallery_id: string;
+  photo_id: string | null;
+  consent_id: string | null;
+  job_type: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  input_metadata: Record<string, unknown> | null;
+};
+
+function response(body: Record<string, unknown>, status = 200) {
+  return NextResponse.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store, max-age=0", Pragma: "no-cache" },
+  });
+}
+
+function secretMatches(request: NextRequest, expected: string) {
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function isFaceJob(value: unknown): value is FaceJob {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const job = value as Record<string, unknown>;
+  return typeof job.id === "string"
+    && typeof job.studio_id === "string"
+    && typeof job.gallery_id === "string"
+    && typeof job.job_type === "string"
+    && typeof job.status === "string"
+    && typeof job.attempts === "number"
+    && typeof job.max_attempts === "number";
+}
+
+function validEmbedding(value: unknown): value is number[] {
+  return Array.isArray(value)
+    && value.length === 512
+    && value.every((item) => typeof item === "number" && Number.isFinite(item))
+    && value.some((item) => item !== 0);
+}
+
+export async function POST(request: NextRequest) {
+  const workerSecret = process.env.FACE_PROCESSING_WORKER_SECRET;
+  if (!workerSecret) return response({ success: false, error: "Face worker is not configured." }, 503);
+  if (!secretMatches(request, workerSecret)) return response({ success: false, error: "Unauthorized." }, 401);
+
+  const providerUrl = process.env.FACE_EMBEDDING_PROVIDER_URL;
+  const providerToken = process.env.FACE_EMBEDDING_PROVIDER_TOKEN;
+  if (!providerUrl || !providerToken) {
+    return response({ success: false, error: "Face embedding provider is not configured." }, 503);
+  }
+
+  const admin = createAdminClient();
+  let job: FaceJob | null = null;
+
+  try {
+    const { data: claimed, error: claimError } = await admin.rpc("claim_face_search_job");
+    if (claimError) {
+      console.error("Face job claim failed:", claimError);
+      return response({ success: false, error: "Unable to claim a face-processing job." }, 500);
+    }
+
+    const candidate = Array.isArray(claimed) ? claimed[0] : claimed;
+    if (!candidate) return response({ success: true, processed: false, message: "No eligible jobs are queued." });
+    if (!isFaceJob(candidate)) {
+      console.error("Face job claim returned an invalid row.");
+      return response({ success: false, error: "The claimed job is invalid." }, 500);
+    }
+    job = candidate;
+
+    if (job.job_type !== "generate_embeddings" || !job.photo_id || !job.consent_id) {
+      await admin.from("face_search_jobs").update({
+        status: "failed",
+        error_code: "unsupported_job_type",
+        error_message: "This worker only processes explicitly selected face-embedding jobs.",
+        completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", job.id).eq("status", "processing");
+      return response({ success: false, processed: true, jobId: job.id, error: "Unsupported face-processing job type." }, 409);
+    }
+
+    const { data: consent, error: consentError } = await admin
+      .from("face_search_consents")
+      .select("id, consent_status, expires_at")
+      .eq("id", job.consent_id)
+      .eq("studio_id", job.studio_id)
+      .eq("gallery_id", job.gallery_id)
+      .maybeSingle();
+
+    if (consentError || !consent || consent.consent_status !== "granted"
+      || (consent.expires_at && new Date(consent.expires_at).getTime() <= Date.now())) {
+      await admin.from("face_search_jobs").update({
+        status: "cancelled",
+        error_code: "consent_unavailable",
+        error_message: "Consent is missing, withdrawn or expired.",
+        completed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", job.id).eq("status", "processing");
+      return response({ success: false, processed: true, jobId: job.id, error: "Consent is no longer active." }, 409);
+    }
+
+    const { data: photo, error: photoError } = await admin
+      .from("photos")
+      .select("storage_key, mime_type, processing_status")
+      .eq("id", job.photo_id)
+      .eq("studio_id", job.studio_id)
+      .eq("gallery_id", job.gallery_id)
+      .maybeSingle();
+
+    if (photoError || !photo || photo.processing_status !== "ready" || !photo.storage_key) {
+      throw new Error("The source photo is unavailable or not ready.");
+    }
+
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    if (!photo.mime_type || !allowedTypes.has(photo.mime_type)) {
+      throw new Error("The source photo format is not supported.");
+    }
+
+    const { data: imageBlob, error: downloadError } = await admin.storage
+      .from("photo-originals")
+      .download(photo.storage_key);
+    if (downloadError || !imageBlob) throw new Error("Unable to read the private source photo.");
+    if (imageBlob.size <= 0 || imageBlob.size > 25 * 1024 * 1024) {
+      throw new Error("The source photo exceeds the worker size limit.");
+    }
+
+    const faceRegion = job.input_metadata?.face_region;
+    if (!faceRegion || typeof faceRegion !== "object" || Array.isArray(faceRegion)) {
+      throw new Error("The job does not contain a manually selected face region.");
+    }
+
+    // The provider contract is deliberately explicit: it receives one manually selected region
+    // and must return a 512-dimensional embedding compatible with extensions.vector(512).
+    const providerResponse = await fetch(providerUrl, {
+      method: "POST",
+      headers: {
+        "Authorization": \`Bearer \${providerToken}\`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        image_base64: Buffer.from(await imageBlob.arrayBuffer()).toString("base64"),
+        mime_type: photo.mime_type,
+        face_region: faceRegion,
+        model: "insightface-buffalo_l",
+        embedding_dimensions: 512,
+      }),
+      signal: AbortSignal.timeout(45_000),
+      cache: "no-store",
+    });
+
+    if (!providerResponse.ok) {
+      throw new Error(\`Face provider returned HTTP \${providerResponse.status}.\`);
+    }
+
+    const providerData: unknown = await providerResponse.json();
+    if (!providerData || typeof providerData !== "object" || Array.isArray(providerData)) {
+      throw new Error("Face provider returned an invalid response.");
+    }
+    const result = providerData as Record<string, unknown>;
+    if (!validEmbedding(result.embedding)) throw new Error("Face provider must return exactly 512 finite embedding values.");
+
+    const quality = typeof result.quality_score === "number" && Number.isFinite(result.quality_score)
+      ? Math.max(0, Math.min(1, result.quality_score))
+      : null;
+
+    // The database RPC locks consent before the job and rechecks both immediately before insert.
+    const { error: saveError } = await admin.rpc("save_face_embedding_for_job", {
+      p_job_id: job.id,
+      p_embedding: \`[\${result.embedding.join(",")}]\`,
+      p_face_index: 0,
+      p_face_region: faceRegion,
+      p_quality_score: quality,
+      p_model_name: "insightface",
+      p_model_version: "buffalo_l",
+    });
+    if (saveError) throw new Error(saveError.message || "Unable to save the face embedding.");
+
+    const { data: savedEmbedding, error: embeddingLookupError } = await admin
+      .from("face_embeddings")
+      .select("id")
+      .eq("studio_id", job.studio_id)
+      .eq("gallery_id", job.gallery_id)
+      .eq("photo_id", job.photo_id)
+      .eq("consent_id", job.consent_id)
+      .eq("face_index", 0)
+      .maybeSingle();
+
+    if (embeddingLookupError || !savedEmbedding) {
+      throw new Error("Embedding was saved but could not be located for grouping.");
+    }
+
+    const { error: groupingError } = await admin.rpc("assign_face_embedding_to_group", {
+      p_embedding_id: savedEmbedding.id,
+      p_max_cosine_distance: 0.35,
+    });
+    if (groupingError) throw new Error(groupingError.message || "Unable to assign the face to a group.");
+
+    await admin.from("face_search_jobs").update({
+      status: "completed",
+      error_code: null,
+      error_message: null,
+      completed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }).eq("id", job.id).eq("status", "processing");
+
+    return response({ success: true, processed: true, jobId: job.id, message: "Selected face processed and grouped." });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown worker error.";
+    console.error("Face processing worker failed:", job?.id, message);
+    if (job) {
+      const retry = job.attempts < job.max_attempts;
+      await admin.from("face_search_jobs").update({
+        status: retry ? "queued" : "failed",
+        error_code: "processing_failed",
+        error_message: message.slice(0, 500),
+        scheduled_at: new Date(Date.now() + Math.min(15, 2 ** job.attempts) * 60_000).toISOString(),
+        completed_at: retry ? null : new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", job.id).eq("status", "processing");
+    }
+    return response({ success: false, processed: !!job, jobId: job?.id ?? null, error: "Face processing failed. The job was retried or marked failed." }, 500);
+  }
+}
