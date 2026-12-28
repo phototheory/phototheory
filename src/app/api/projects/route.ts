@@ -275,7 +275,7 @@ export async function POST(request: NextRequest) {
     return errorResponse("Unable to access studio.", 500);
   }
 
-  const body = await parsePublicJsonBody(request, 16 * 1024);
+  const body = await parsePublicJsonBody(request, 64 * 1024);
 
   if (!body) {
     return errorResponse("Invalid or oversized JSON request body.", 400);
