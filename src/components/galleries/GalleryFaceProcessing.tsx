@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 
 type FaceRegion = { x: number; y: number; width: number; height: number };
 type Photo = { id: string; fileName: string; previewUrl: string | null; thumbnailUrl: string | null };
@@ -86,7 +86,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     return () => window.clearInterval(timer);
   }, [jobs, load]);
 
-  function pointFromEvent(event: React.PointerEvent<HTMLDivElement>) {
+  function pointFromEvent(event: PointerEvent<HTMLDivElement>) {
     const image = imageRef.current;
     if (!image) return null;
     const rect = image.getBoundingClientRect();
@@ -97,7 +97,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     };
   }
 
-  function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (!selectedPhoto || !consentId || !imageRef.current) return;
     const point = pointFromEvent(event);
     if (!point) return;
@@ -108,7 +108,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     setNotice("");
   }
 
-  function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     if (!dragStart) return;
     const point = pointFromEvent(event);
     if (!point) return;
@@ -121,7 +121,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     });
   }
 
-  function onPointerUp(event: React.PointerEvent<HTMLDivElement>) {
+  function onPointerUp(event: PointerEvent<HTMLDivElement>) {
     if (!dragStart) return;
     const point = pointFromEvent(event);
     setDragStart(null);
@@ -189,7 +189,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
             className="w-full rounded-lg border border-[#ded8ce] bg-white px-3 py-2 text-sm text-[#34342f]"
           >
             <option value="">Choose active consent</option>
-            {activeConsents.map((consent, index) => (
+            {activeConsents.map((consent) => (
               <option key={consent.id} value={consent.id}>Subject {consents.findIndex((item) => item.id === consent.id) + 1} · {consent.subject_ref.slice(0, 8)}</option>
             ))}
           </select>
