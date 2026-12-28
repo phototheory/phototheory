@@ -80,6 +80,40 @@ function validEmbedding(value: unknown): value is number[] {
     && value.some((item) => item !== 0);
 }
 
+async function readResponseTextLimited(response: Response, maxBytes: number): Promise<string> {
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength);
+    if (!Number.isFinite(parsedLength) || parsedLength < 0 || parsedLength > maxBytes) {
+      throw new Error("Face provider response exceeds the allowed size.");
+    }
+  }
+
+  if (!response.body) return "";
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel("Face provider response exceeded the size limit.");
+        throw new Error("Face provider response exceeds the allowed size.");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function POST(request: NextRequest) {
   const workerSecret = process.env.FACE_PROCESSING_WORKER_SECRET;
   if (!workerSecret) return response({ success: false, error: "Face worker is not configured." }, 503);
@@ -249,14 +283,7 @@ export async function POST(request: NextRequest) {
       throw new Error("Face provider returned HTTP " + providerResponse.status + ".");
     }
 
-    const responseLength = Number(providerResponse.headers.get("content-length") ?? "0");
-    if (responseLength > 64 * 1024) {
-      throw new Error("Face provider response exceeds the allowed size.");
-    }
-    const providerBody = await providerResponse.text();
-    if (providerBody.length > 64 * 1024) {
-      throw new Error("Face provider response exceeds the allowed size.");
-    }
+    const providerBody = await readResponseTextLimited(providerResponse, 64 * 1024);
 
     let providerData: unknown;
     try {
