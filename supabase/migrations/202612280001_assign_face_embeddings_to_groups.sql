@@ -120,3 +120,67 @@ revoke all on function public.assign_face_embedding_to_group(uuid, double precis
 revoke all on function public.assign_face_embedding_to_group(uuid, double precision) from anon;
 revoke all on function public.assign_face_embedding_to_group(uuid, double precision) from authenticated;
 grant execute on function public.assign_face_embedding_to_group(uuid, double precision) to service_role;
+
+
+-- Mark a processing job complete while serializing against consent withdrawal.
+-- Both this function and withdraw_face_search_consent lock the consent row first.
+create or replace function public.complete_face_embedding_job(p_job_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_consent_id uuid;
+  v_studio_id uuid;
+  v_gallery_id uuid;
+  v_consent_status text;
+  v_expires_at timestamptz;
+begin
+  select j.consent_id, j.studio_id, j.gallery_id
+    into v_consent_id, v_studio_id, v_gallery_id
+  from public.face_search_jobs j
+  where j.id = p_job_id;
+
+  if not found or v_consent_id is null then
+    raise exception 'Face-processing job not found or has no consent';
+  end if;
+
+  select c.consent_status, c.expires_at
+    into v_consent_status, v_expires_at
+  from public.face_search_consents c
+  where c.id = v_consent_id
+    and c.studio_id = v_studio_id
+    and c.gallery_id = v_gallery_id
+  for update;
+
+  if not found
+     or v_consent_status <> 'granted'
+     or (v_expires_at is not null and v_expires_at <= pg_catalog.now()) then
+    raise exception 'Active consent is required to complete face processing';
+  end if;
+
+  update public.face_search_jobs j
+  set status = 'completed',
+      error_code = null,
+      error_message = null,
+      completed_at = pg_catalog.now(),
+      updated_at = pg_catalog.now()
+  where j.id = p_job_id
+    and j.consent_id = v_consent_id
+    and j.studio_id = v_studio_id
+    and j.gallery_id = v_gallery_id
+    and j.status = 'processing';
+
+  if not found then
+    raise exception 'Face-processing job is no longer processing';
+  end if;
+
+  return true;
+end;
+$function$;
+
+revoke all on function public.complete_face_embedding_job(uuid) from public;
+revoke all on function public.complete_face_embedding_job(uuid) from anon;
+revoke all on function public.complete_face_embedding_job(uuid) from authenticated;
+grant execute on function public.complete_face_embedding_job(uuid) to service_role;
