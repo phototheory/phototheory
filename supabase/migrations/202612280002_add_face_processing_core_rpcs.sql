@@ -84,10 +84,10 @@ begin
   if p_face_region is null
      or pg_catalog.jsonb_typeof(p_face_region) <> 'object'
      or pg_catalog.jsonb_object_length(p_face_region) <> 4
-     or pg_catalog.jsonb_typeof(p_face_region -> 'x') <> 'number'
-     or pg_catalog.jsonb_typeof(p_face_region -> 'y') <> 'number'
-     or pg_catalog.jsonb_typeof(p_face_region -> 'width') <> 'number'
-     or pg_catalog.jsonb_typeof(p_face_region -> 'height') <> 'number'
+     or pg_catalog.jsonb_typeof(p_face_region -> 'x') is distinct from 'number'
+     or pg_catalog.jsonb_typeof(p_face_region -> 'y') is distinct from 'number'
+     or pg_catalog.jsonb_typeof(p_face_region -> 'width') is distinct from 'number'
+     or pg_catalog.jsonb_typeof(p_face_region -> 'height') is distinct from 'number'
   then
     raise exception 'Invalid face region';
   end if;
@@ -103,6 +103,10 @@ begin
      or v_y + v_height > 1
   then
     raise exception 'Face region must be inside normalized image bounds';
+  end if;
+
+  if p_embedding is null then
+    raise exception 'Embedding is required';
   end if;
 
   -- Lock consent first, matching withdrawal and embedding saving.
