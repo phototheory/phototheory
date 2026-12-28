@@ -239,7 +239,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return jsonResponse({ success: true, consent: updated, cleanup });
     }
 
-
+    return jsonResponse({ success: false, error: "Unsupported consent action." }, 400);
   } catch (error) {
     console.error("Face consent PATCH failed:", error);
     return jsonResponse({ success: false, error: "An unexpected server error occurred." }, 500);
