@@ -51,9 +51,9 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
 
   const load = useCallback(async () => {
     const [photoResponse, consentResponse, jobResponse] = await Promise.all([
-      fetch(\`/api/galleries/\${galleryId}/photos?page=1\`, { cache: "no-store" }),
-      fetch(\`/api/galleries/\${galleryId}/face-consents\`, { cache: "no-store" }),
-      fetch(\`/api/galleries/\${galleryId}/face-processing/jobs\`, { cache: "no-store" }),
+      fetch(`/api/galleries/${galleryId}/photos?page=1`, { cache: "no-store" }),
+      fetch(`/api/galleries/${galleryId}/face-consents`, { cache: "no-store" }),
+      fetch(`/api/galleries/${galleryId}/face-processing/jobs`, { cache: "no-store" }),
     ]);
     const [photoData, consentData, jobData] = await Promise.all([
       photoResponse.json(), consentResponse.json(), jobResponse.json(),
@@ -149,7 +149,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     setError("");
     setNotice("");
     try {
-      const response = await fetch(\`/api/galleries/\${galleryId}/face-processing\`, {
+      const response = await fetch(`/api/galleries/${galleryId}/face-processing`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ consentId, photoId: selectedPhoto.id, faceRegion: region }),
@@ -228,10 +228,10 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                 <div
                   className="pointer-events-none absolute border-2 border-[#b9a486] bg-[#b9a486]/20"
                   style={{
-                    left: \`\${region.x * 100}%\`,
-                    top: \`\${region.y * 100}%\`,
-                    width: \`\${region.width * 100}%\`,
-                    height: \`\${region.height * 100}%\`,
+                    left: `${region.x * 100}%`,
+                    top: `${region.y * 100}%`,
+                    width: `${region.width * 100}%`,
+                    height: `${region.height * 100}%`,
                   }}
                 />
               )}
