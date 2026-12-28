@@ -76,7 +76,17 @@ async function getAuthenticatedStudio(
   const { membership, error: membershipError } =
     await lookupActiveStudioMembership(supabase, user.id, studioId);
 
-  if (membershipError || !membership) {
+  if (membershipError) {
+    console.error("Project studio membership lookup failed:", membershipError);
+    return {
+      error: errorResponse("Unable to verify studio access.", 500),
+      supabase: null,
+      user: null,
+      studioId: null,
+    };
+  }
+
+  if (!membership) {
     return {
       error: errorResponse("Studio access denied.", 403),
       supabase: null,
