@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/phototheory/phototheory/feature/ai-face-processing/assets/phototheory-workflow.svg" alt="PHOTOTHEORY studio workflow" width="100%" />
+![PHOTOTHEORY animated studio workflow](./assets/phototheory-workflow.svg)
 
 # PHOTOTHEORY
 
