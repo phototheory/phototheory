@@ -3,6 +3,8 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --font-dm-sans: "Segoe UI", Arial, sans-serif;
+  --font-manrope: "Arial", "Helvetica Neue", sans-serif;
 }
 
 @theme inline {
@@ -23,4 +25,105 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+body {
+  font-family: var(--font-dm-sans), sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-manrope), sans-serif;
+}
+
+
+/* =================================
+   PHOTOTHEORY DESIGN SYSTEM
+================================= */
+
+:root {
+  --pt-obsidian: #171717;
+  --pt-ivory: #F5F2EC;
+  --pt-champagne: #B9A486;
+  --pt-stone: #77766F;
+  --pt-white: #FFFFFF;
+  --pt-forest: #34483B;
+
+  --pt-border: rgba(23, 23, 23, 0.12);
+
+  --pt-radius-sm: 4px;
+  --pt-radius-md: 8px;
+  --pt-radius-lg: 14px;
+
+  --pt-container: 1440px;
+}
+
+/* Global behaviour */
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--pt-ivory);
+  color: var(--pt-obsidian);
+  font-family: var(--font-dm-sans), sans-serif;
+}
+
+::selection {
+  background: var(--pt-champagne);
+  color: var(--pt-obsidian);
+}
+
+/* Reusable container */
+
+.pt-container {
+  width: min(100% - 48px, var(--pt-container));
+  margin-inline: auto;
+}
+
+/* Reusable buttons */
+
+.pt-button-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pt-obsidian);
+  color: var(--pt-white);
+  padding: 14px 24px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  transition: background 0.25s ease;
+}
+
+.pt-button-primary:hover {
+  background: var(--pt-forest);
+}
+
+.pt-button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--pt-border);
+  color: var(--pt-obsidian);
+  padding: 14px 24px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  transition: all 0.25s ease;
+}
+
+.pt-button-secondary:hover {
+  border-color: var(--pt-obsidian);
+}
+
+/* Responsive container */
+
+@media (max-width: 640px) {
+  .pt-container {
+    width: min(100% - 32px, var(--pt-container));
+  }
 }

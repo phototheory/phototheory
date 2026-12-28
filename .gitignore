@@ -1,41 +1,41 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Dependencies
+node_modules/
 
-# dependencies
-/node_modules
-/.pnp
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
+# Next.js
+.next/
+out/
+dist/
+build/
 
-# testing
-/coverage
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
 
-# next.js
-/.next/
-/out/
+# Deployment
+.vercel/
 
-# production
-/build
+# Tests and logs
+coverage/
+*.log
+lint-output.txt
 
-# misc
-.DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-# typescript
+# TypeScript generated files
 *.tsbuildinfo
-next-env.d.ts
+
+# Local audit archive
+phototheory-audit.zip
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Windows-generated Microsoft folder
+/Microsoft/
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+
+*.accidental-backup
