@@ -207,31 +207,39 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     if (body.action === "withdraw_consent") {
-      const { data, error } = await admin
-        .from("face_search_consents")
-        .update({
-          consent_status: "withdrawn",
-          withdrawn_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("studio_id", access.gallery.studio_id)
-        .eq("gallery_id", access.gallery.id)
-        .eq("subject_ref", body.subjectRef)
-        .in("consent_status", ["pending", "granted"])
-        .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, created_at")
-        .maybeSingle();
+      const { data: existing, error: lookupError } = await baseQuery().maybeSingle();
+      if (lookupError) {
+        console.error("Face consent withdrawal lookup failed:", lookupError);
+        return jsonResponse({ success: false, error: "Unable to verify the subject record." }, 500);
+      }
+      if (!existing) {
+        return jsonResponse({ success: false, error: "Subject record not found." }, 404);
+      }
 
-      if (error) {
-        console.error("Face consent withdrawal failed:", error);
-        return jsonResponse({ success: false, error: "Unable to withdraw consent." }, 500);
+      const { data: cleanup, error: withdrawalError } = await admin.rpc(
+        "withdraw_face_search_consent",
+        {
+          p_consent_id: existing.id,
+          p_studio_id: access.gallery.studio_id,
+          p_gallery_id: access.gallery.id,
+        }
+      );
+
+      if (withdrawalError) {
+        console.error("Face consent withdrawal cleanup failed:", withdrawalError);
+        return jsonResponse({ success: false, error: "Unable to withdraw consent and clean up associated face data." }, 500);
       }
-      if (!data) {
-        return jsonResponse({ success: false, error: "Active subject record not found. It may already be withdrawn or expired." }, 404);
+
+      const { data: updated, error: updatedError } = await baseQuery().maybeSingle();
+      if (updatedError || !updated || updated.consent_status !== "withdrawn") {
+        console.error("Face consent withdrawal verification failed:", updatedError);
+        return jsonResponse({ success: false, error: "Consent withdrawal could not be verified." }, 500);
       }
-      return jsonResponse({ success: true, consent: data });
+
+      return jsonResponse({ success: true, consent: updated, cleanup });
     }
 
-    return jsonResponse({ success: false, error: "Unsupported consent action." }, 400);
+
   } catch (error) {
     console.error("Face consent PATCH failed:", error);
     return jsonResponse({ success: false, error: "An unexpected server error occurred." }, 500);
