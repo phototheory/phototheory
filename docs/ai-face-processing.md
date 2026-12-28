@@ -44,7 +44,7 @@ The provider URL must accept an authenticated JSON POST:
 
 \`\`\`json
 {
-  "image_base64": "<base64 encoded source image>",
+  "image_base64": "<base64 encoded cropped face region>",
   "mime_type": "image/jpeg",
   "face_region": {
     "x": 0.25,
@@ -57,7 +57,7 @@ The provider URL must accept an authenticated JSON POST:
 }
 \`\`\`
 
-Coordinates are normalized to the original image, from 0 to 1. The provider must crop/use only that region and return:
+The worker applies the photographer-selected normalized rectangle to the oriented source image and sends only that crop. In the provider request, face_region is the full crop (0, 0, 1, 1). The provider must not attempt to identify other people or retain the crop, and must return:
 
 \`\`\`json
 {
@@ -89,7 +89,7 @@ Call it from a trusted scheduler or queue runner, not from a public browser. A s
 - Face processing jobs require a consent ID and a manually selected region.
 - Consent status and expiry are checked before provider invocation and again by the database save/group functions.
 - Withdrawal invokes the database cleanup RPC, which cancels queued jobs and removes embeddings linked to that consent. The worker rechecks consent before retrying.
-- The grouping RPC compares only embeddings with active, unexpired consent and the same model name/version.
+- The grouping RPC compares only embeddings belonging to the exact same consent record, with active, unexpired consent and the same model name/version. Face groups are structurally linked to that consent record.
 - Grouping is similarity-based and can make mistakes. Photographer review is required before exposing groups to clients.
 
 ## Operational limitations before production
