@@ -4,7 +4,6 @@ import sharp from "sharp";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export const runtime = "nodejs";
 export const maxDuration = 60;
 
 type FaceRegion = { x: number; y: number; width: number; height: number };
