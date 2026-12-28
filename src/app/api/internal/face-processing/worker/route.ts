@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import sharp from "sharp";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -59,6 +60,15 @@ export async function POST(request: NextRequest) {
 
   const providerUrl = process.env.FACE_EMBEDDING_PROVIDER_URL;
   const providerToken = process.env.FACE_EMBEDDING_PROVIDER_TOKEN;
+  let providerEndpoint: URL | null = null;
+  try {
+    if (providerUrl) providerEndpoint = new URL(providerUrl);
+  } catch {
+    return response({ success: false, error: "Face embedding provider URL is invalid." }, 503);
+  }
+  if (providerEndpoint && providerEndpoint.protocol !== "https:") {
+    return response({ success: false, error: "Face embedding provider must use HTTPS." }, 503);
+  }
   const modelName = process.env.FACE_EMBEDDING_MODEL_NAME || "insightface";
   const modelVersion = process.env.FACE_EMBEDDING_MODEL_VERSION || "buffalo_l";
   if (!providerUrl || !providerToken) {
@@ -144,18 +154,38 @@ export async function POST(request: NextRequest) {
       throw new Error("The job does not contain a manually selected face region.");
     }
 
-    // The provider contract is deliberately explicit: it receives one manually selected region
-    // and must return a 512-dimensional embedding compatible with extensions.vector(512).
-    const providerResponse = await fetch(providerUrl, {
+    // Crop the selected region on our server before sending anything to the provider.
+    // The provider never receives pixels outside the photographer-approved rectangle.
+    const sourceBuffer = Buffer.from(await imageBlob.arrayBuffer());
+    const { data: orientedImage, info: orientedInfo } = await sharp(sourceBuffer)
+      .rotate()
+      .toBuffer({ resolveWithObject: true });
+
+    const left = Math.max(0, Math.min(orientedInfo.width - 1, Math.floor(faceRegion.x * orientedInfo.width)));
+    const top = Math.max(0, Math.min(orientedInfo.height - 1, Math.floor(faceRegion.y * orientedInfo.height)));
+    const cropWidth = Math.min(orientedInfo.width - left, Math.max(1, Math.ceil(faceRegion.width * orientedInfo.width)));
+    const cropHeight = Math.min(orientedInfo.height - top, Math.max(1, Math.ceil(faceRegion.height * orientedInfo.height)));
+
+    if (cropWidth < 32 || cropHeight < 32) {
+      throw new Error("The selected face region is too small. Select a larger rectangle.");
+    }
+
+    const croppedFace = await sharp(orientedImage)
+      .extract({ left, top, width: cropWidth, height: cropHeight })
+      .jpeg({ quality: 95 })
+      .toBuffer();
+
+    const providerResponse = await fetch(providerEndpoint!.toString(), {
       method: "POST",
+      redirect: "error",
       headers: {
         "Authorization": "Bearer " + providerToken,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        image_base64: Buffer.from(await imageBlob.arrayBuffer()).toString("base64"),
-        mime_type: photo.mime_type,
-        face_region: faceRegion,
+        image_base64: croppedFace.toString("base64"),
+        mime_type: "image/jpeg",
+        face_region: { x: 0, y: 0, width: 1, height: 1 },
         model: `${modelName}-${modelVersion}`,
         embedding_dimensions: 512,
       }),
