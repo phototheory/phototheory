@@ -1,9 +1,12 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const MAX_PROJECT_PATCH_BODY_BYTES = 64 * 1024;
 
 const PROJECT_STATUSES = [
   "planning",
@@ -180,13 +183,14 @@ export async function PATCH(
       return jsonError("You do not have permission to update projects.", 403);
     }
 
-    const body: unknown = await request.json();
+    const input = await parsePublicJsonBody(
+      request,
+      MAX_PROJECT_PATCH_BODY_BYTES
+    );
 
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return jsonError("Invalid request body.", 400);
+    if (!input) {
+      return jsonError("Invalid or oversized JSON request body.", 400);
     }
-
-    const input = body as Record<string, unknown>;
 
     const allowedFields = [
       "name",
