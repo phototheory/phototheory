@@ -1,18 +1,26 @@
-
 "use server";
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 254;
+const MAX_PASSWORD_LENGTH = 128;
+
 export async function login(formData: FormData) {
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
-
   const password = String(formData.get("password") ?? "");
 
-  if (!email || !password) {
-    redirect("/login?error=Please%20enter%20your%20email%20and%20password.");
+  if (
+    !email ||
+    email.length > MAX_EMAIL_LENGTH ||
+    !EMAIL_REGEX.test(email) ||
+    !password ||
+    password.length > MAX_PASSWORD_LENGTH
+  ) {
+    redirect("/login?error=Invalid%20email%20or%20password.");
   }
 
   const supabase = await createClient();
