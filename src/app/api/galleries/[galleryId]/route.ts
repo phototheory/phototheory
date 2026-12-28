@@ -163,7 +163,7 @@ export async function PATCH(
       );
     }
 
-    const body = await parsePublicJsonBody(request, 16 * 1024);
+    const body = await parsePublicJsonBody(request, 32 * 1024);
 
     if (!body) {
       return jsonResponse(
