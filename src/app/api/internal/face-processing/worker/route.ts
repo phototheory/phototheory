@@ -176,30 +176,55 @@ export async function POST(request: NextRequest) {
       ? Math.max(0, Math.min(1, result.quality_score))
       : null;
 
-    // The database RPC locks consent before the job and rechecks both immediately before insert.
-    const { error: saveError } = await admin.rpc("save_face_embedding_for_job", {
-      p_job_id: job.id,
-      p_embedding: \`[\${result.embedding.join(",")}]\`,
-      p_face_index: 0,
-      p_face_region: faceRegion,
-      p_quality_score: quality,
-      p_model_name: "insightface",
-      p_model_version: "buffalo_l",
-    });
-    if (saveError) throw new Error(saveError.message || "Unable to save the face embedding.");
-
-    const { data: savedEmbedding, error: embeddingLookupError } = await admin
+    // Reuse an embedding for this exact consent and selected region if a prior attempt
+    // saved it before a transient grouping or job-status failure.
+    const { data: existingEmbeddings, error: existingEmbeddingError } = await admin
       .from("face_embeddings")
-      .select("id")
+      .select("id, face_index, face_region")
       .eq("studio_id", job.studio_id)
       .eq("gallery_id", job.gallery_id)
       .eq("photo_id", job.photo_id)
-      .eq("consent_id", job.consent_id)
-      .eq("face_index", 0)
-      .maybeSingle();
+      .eq("consent_id", job.consent_id);
 
-    if (embeddingLookupError || !savedEmbedding) {
-      throw new Error("Embedding was saved but could not be located for grouping.");
+    if (existingEmbeddingError) throw new Error("Unable to check for a previously saved embedding.");
+
+    const sameRegion = (existingEmbeddings ?? []).find((item) =>
+      JSON.stringify(item.face_region) === JSON.stringify(faceRegion)
+    );
+
+    let savedEmbedding: { id: string } | null = sameRegion ? { id: sameRegion.id } : null;
+    if (!savedEmbedding) {
+      const usedIndexes = new Set((existingEmbeddings ?? []).map((item) => item.face_index));
+      let faceIndex = 0;
+      while (usedIndexes.has(faceIndex) && faceIndex < 100) faceIndex += 1;
+      if (faceIndex >= 100) throw new Error("This photo already has the maximum number of selected faces.");
+
+      // This RPC locks consent first and rechecks consent and job state before inserting.
+      const { error: saveError } = await admin.rpc("save_face_embedding_for_job", {
+        p_job_id: job.id,
+        p_embedding: \`[\${result.embedding.join(",")}]\`,
+        p_face_index: faceIndex,
+        p_face_region: faceRegion,
+        p_quality_score: quality,
+        p_model_name: "insightface",
+        p_model_version: "buffalo_l",
+      });
+      if (saveError) throw new Error(saveError.message || "Unable to save the face embedding.");
+
+      const { data: saved, error: embeddingLookupError } = await admin
+        .from("face_embeddings")
+        .select("id")
+        .eq("studio_id", job.studio_id)
+        .eq("gallery_id", job.gallery_id)
+        .eq("photo_id", job.photo_id)
+        .eq("consent_id", job.consent_id)
+        .eq("face_index", faceIndex)
+        .maybeSingle();
+
+      if (embeddingLookupError || !saved) {
+        throw new Error("Embedding was saved but could not be located for grouping.");
+      }
+      savedEmbedding = saved;
     }
 
     const { error: groupingError } = await admin.rpc("assign_face_embedding_to_group", {
@@ -208,26 +233,37 @@ export async function POST(request: NextRequest) {
     });
     if (groupingError) throw new Error(groupingError.message || "Unable to assign the face to a group.");
 
-    await admin.from("face_search_jobs").update({
+    const { error: completeError } = await admin.from("face_search_jobs").update({
       status: "completed",
       error_code: null,
       error_message: null,
       completed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }).eq("id", job.id).eq("status", "processing");
+    if (completeError) throw new Error("The embedding was saved, but the job status could not be completed.");
 
     return response({ success: true, processed: true, jobId: job.id, message: "Selected face processed and grouped." });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown worker error.";
     console.error("Face processing worker failed:", job?.id, message);
     if (job) {
-      const retry = job.attempts < job.max_attempts;
+      const { data: latestConsent } = job.consent_id
+        ? await admin.from("face_search_consents")
+            .select("consent_status, expires_at")
+            .eq("id", job.consent_id)
+            .eq("studio_id", job.studio_id)
+            .eq("gallery_id", job.gallery_id)
+            .maybeSingle()
+        : { data: null };
+      const consentStillActive = latestConsent?.consent_status === "granted"
+        && (!latestConsent.expires_at || new Date(latestConsent.expires_at).getTime() > Date.now());
+      const retry = consentStillActive && job.attempts < job.max_attempts;
       await admin.from("face_search_jobs").update({
-        status: retry ? "queued" : "failed",
-        error_code: "processing_failed",
-        error_message: message.slice(0, 500),
+        status: consentStillActive ? (retry ? "queued" : "failed") : "cancelled",
+        error_code: consentStillActive ? "processing_failed" : "consent_unavailable",
+        error_message: consentStillActive ? message.slice(0, 500) : "Consent was withdrawn or expired while this job was running.",
         scheduled_at: new Date(Date.now() + Math.min(15, 2 ** job.attempts) * 60_000).toISOString(),
-        completed_at: retry ? null : new Date().toISOString(),
+        completed_at: retry && consentStillActive ? null : new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }).eq("id", job.id).eq("status", "processing");
     }
