@@ -1,0 +1,317 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type FaceRegion = { x: number; y: number; width: number; height: number };
+type Photo = { id: string; fileName: string; previewUrl: string | null; thumbnailUrl: string | null };
+type Consent = { id: string; subject_ref: string; consent_status: string; expires_at: string | null };
+type Job = {
+  id: string;
+  photo_id: string | null;
+  job_type: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  error_message: string | null;
+  created_at: string;
+};
+type FaceGroup = {
+  id: string;
+  group_label: string;
+  face_count: number;
+  group_status: string | null;
+  confidence_score: number | null;
+};
+
+type Props = { galleryId: string };
+
+function validConsent(consent: Consent) {
+  return consent.consent_status === "granted"
+    && (!consent.expires_at || new Date(consent.expires_at).getTime() > Date.now());
+}
+
+function clamp(value: number) {
+  return Math.max(0, Math.min(1, value));
+}
+
+export default function GalleryFaceProcessing({ galleryId }: Props) {
+  const imageRef = useRef<HTMLImageElement | null>(null);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [consents, setConsents] = useState<Consent[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [groups, setGroups] = useState<FaceGroup[]>([]);
+  const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
+  const [consentId, setConsentId] = useState("");
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const [region, setRegion] = useState<FaceRegion | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    const [photoResponse, consentResponse, jobResponse] = await Promise.all([
+      fetch(\`/api/galleries/\${galleryId}/photos?page=1\`, { cache: "no-store" }),
+      fetch(\`/api/galleries/\${galleryId}/face-consents\`, { cache: "no-store" }),
+      fetch(\`/api/galleries/\${galleryId}/face-processing/jobs\`, { cache: "no-store" }),
+    ]);
+    const [photoData, consentData, jobData] = await Promise.all([
+      photoResponse.json(), consentResponse.json(), jobResponse.json(),
+    ]);
+    if (!photoResponse.ok || !photoData.success) throw new Error(photoData.error || "Unable to load gallery photos.");
+    if (!consentResponse.ok || !consentData.success) throw new Error(consentData.error || "Unable to load consent records.");
+    if (!jobResponse.ok || !jobData.success) throw new Error(jobData.error || "Unable to load processing jobs.");
+    setPhotos(photoData.photos ?? []);
+    setConsents(consentData.consents ?? []);
+    setJobs(jobData.jobs ?? []);
+    setGroups(jobData.groups ?? []);
+  }, [galleryId]);
+
+  useEffect(() => {
+    let active = true;
+    load().catch((err) => {
+      if (active) setError(err instanceof Error ? err.message : "Unable to load face processing.");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [load]);
+
+  useEffect(() => {
+    const hasActiveJobs = jobs.some((job) => job.status === "queued" || job.status === "processing");
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => {
+      load().catch((err) => setError(err instanceof Error ? err.message : "Unable to refresh processing status."));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [jobs, load]);
+
+  function pointFromEvent(event: React.PointerEvent<HTMLDivElement>) {
+    const image = imageRef.current;
+    if (!image) return null;
+    const rect = image.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: clamp((event.clientX - rect.left) / rect.width),
+      y: clamp((event.clientY - rect.top) / rect.height),
+    };
+  }
+
+  function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (!selectedPhoto || !consentId || !imageRef.current) return;
+    const point = pointFromEvent(event);
+    if (!point) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragStart(point);
+    setRegion(null);
+    setError("");
+    setNotice("");
+  }
+
+  function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragStart) return;
+    const point = pointFromEvent(event);
+    if (!point) return;
+    const x = Math.min(dragStart.x, point.x);
+    const y = Math.min(dragStart.y, point.y);
+    setRegion({
+      x, y,
+      width: Math.abs(point.x - dragStart.x),
+      height: Math.abs(point.y - dragStart.y),
+    });
+  }
+
+  function onPointerUp(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragStart) return;
+    const point = pointFromEvent(event);
+    setDragStart(null);
+    if (!point) return;
+    const next = {
+      x: Math.min(dragStart.x, point.x),
+      y: Math.min(dragStart.y, point.y),
+      width: Math.abs(point.x - dragStart.x),
+      height: Math.abs(point.y - dragStart.y),
+    };
+    if (next.width < 0.02 || next.height < 0.02) {
+      setRegion(null);
+      setError("Draw a larger rectangle around the person's face.");
+      return;
+    }
+    setRegion(next);
+  }
+
+  async function queueProcessing() {
+    if (!selectedPhoto || !consentId || !region) {
+      setError("Choose a consenting subject, select a photo and draw a face region first.");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(\`/api/galleries/\${galleryId}/face-processing\`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consentId, photoId: selectedPhoto.id, faceRegion: region }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || "Unable to queue face processing.");
+      setNotice(data.message || "Face-processing job queued.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to queue face processing.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const activeConsents = consents.filter(validConsent);
+
+  return (
+    <section className="mb-8 rounded-2xl border border-[#e8e3da] bg-white p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-[#171717]">AI face processing</h2>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-[#77766f]">
+            Select one person with active documented consent, choose a photo and manually mark only that person's face. Other people in the gallery are not processed automatically.
+          </p>
+        </div>
+        <span className="rounded-full bg-[#f5f2ec] px-3 py-1 text-xs font-medium text-[#34483b]">Photographer-reviewed</span>
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.8fr)]">
+        <div className="rounded-xl border border-[#eeeae3] p-4">
+          <label htmlFor="face-consent-subject" className="mb-2 block text-sm font-medium text-[#34342f]">Consenting subject</label>
+          <select
+            id="face-consent-subject"
+            value={consentId}
+            onChange={(event) => { setConsentId(event.target.value); setRegion(null); }}
+            className="w-full rounded-lg border border-[#ded8ce] bg-white px-3 py-2 text-sm text-[#34342f]"
+          >
+            <option value="">Choose active consent</option>
+            {activeConsents.map((consent, index) => (
+              <option key={consent.id} value={consent.id}>Subject {consents.findIndex((item) => item.id === consent.id) + 1} · {consent.subject_ref.slice(0, 8)}</option>
+            ))}
+          </select>
+
+          <label htmlFor="face-photo" className="mb-2 mt-4 block text-sm font-medium text-[#34342f]">Gallery photo</label>
+          <select
+            id="face-photo"
+            value={selectedPhoto?.id ?? ""}
+            onChange={(event) => {
+              const photo = photos.find((item) => item.id === event.target.value) ?? null;
+              setSelectedPhoto(photo);
+              setRegion(null);
+            }}
+            className="w-full rounded-lg border border-[#ded8ce] bg-white px-3 py-2 text-sm text-[#34342f]"
+          >
+            <option value="">Choose a photo</option>
+            {photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.fileName}</option>)}
+          </select>
+
+          {selectedPhoto?.previewUrl ? (
+            <div
+              className="relative mt-4 inline-block max-w-full touch-none cursor-crosshair overflow-hidden rounded-lg bg-[#171717]"
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={() => setDragStart(null)}
+            >
+              <img
+                ref={imageRef}
+                src={selectedPhoto.previewUrl}
+                alt={selectedPhoto.fileName}
+                draggable={false}
+                className="block max-h-[520px] max-w-full select-none object-contain"
+              />
+              {region && (
+                <div
+                  className="pointer-events-none absolute border-2 border-[#b9a486] bg-[#b9a486]/20"
+                  style={{
+                    left: \`\${region.x * 100}%\`,
+                    top: \`\${region.y * 100}%\`,
+                    width: \`\${region.width * 100}%\`,
+                    height: \`\${region.height * 100}%\`,
+                  }}
+                />
+              )}
+            </div>
+          ) : (
+            <p className="mt-4 rounded-lg bg-[#f5f2ec] p-6 text-center text-sm text-[#77766f]">
+              {selectedPhoto ? "A preview is not available for this photo." : "Choose a photo to mark the consenting person's face."}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-[#99958c]">Drag a rectangle around one face. The coordinates are normalized to the displayed photo.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void queueProcessing()}
+              disabled={submitting || !selectedPhoto || !consentId || !region}
+              className="rounded-lg bg-[#34483b] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? "Queueing..." : "Process selected face"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRegion(null)}
+              disabled={!region}
+              className="rounded-lg border border-[#ded8ce] px-4 py-2 text-sm text-[#55534d] disabled:opacity-50"
+            >
+              Clear selection
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#eeeae3] p-4">
+            <h3 className="text-sm font-semibold text-[#34342f]">Processing queue</h3>
+            {loading ? <p className="mt-3 text-sm text-[#77766f]">Loading...</p> : jobs.length === 0 ? (
+              <p className="mt-3 text-sm text-[#77766f]">No face-processing jobs yet.</p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {jobs.slice(0, 8).map((job) => (
+                  <li key={job.id} className="border-b border-[#f0ede7] pb-3 last:border-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[#34342f]">{job.job_type.replaceAll("_", " ")}</span>
+                      <span className="rounded-full bg-[#f5f2ec] px-2 py-1 text-xs capitalize text-[#55534d]">{job.status}</span>
+                    </div>
+                    <p className="mt-1 break-all text-[11px] text-[#99958c]">Job {job.id.slice(0, 8)} · attempt {job.attempts}/{job.max_attempts}</p>
+                    {job.error_message && <p className="mt-1 text-xs text-red-700">{job.error_message}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[#eeeae3] p-4">
+            <h3 className="text-sm font-semibold text-[#34342f]">Face groups</h3>
+            {groups.length === 0 ? (
+              <p className="mt-3 text-sm text-[#77766f]">No reviewed face groups yet.</p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {groups.map((group) => (
+                  <li key={group.id} className="flex items-center justify-between gap-3 rounded-lg bg-[#f5f2ec] px-3 py-2">
+                    <div>
+                      <p className="text-sm font-medium text-[#34342f]">{group.group_label}</p>
+                      <p className="text-xs text-[#77766f]">{group.face_count} selected face{group.face_count === 1 ? "" : "s"}</p>
+                    </div>
+                    <span className="text-xs capitalize text-[#77766f]">{group.group_status ?? "review"}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-xs leading-5 text-[#99958c]">Groups are generated only from manually selected faces with active consent. Similarity grouping is automated and should be reviewed before client-facing use.</p>
+          </div>
+        </div>
+      </div>
+
+      {notice && <p role="status" className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+      {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {!activeConsents.length && (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Face processing is locked because this gallery has no active, unexpired consent record.
+        </p>
+      )}
+    </section>
+  );
+}
