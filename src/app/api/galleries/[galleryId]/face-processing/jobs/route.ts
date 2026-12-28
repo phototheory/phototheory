@@ -46,7 +46,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
     const admin = createAdminClient();
     const { data: jobs, error: jobsError } = await admin
       .from("face_search_jobs")
-      .select("id, photo_id, consent_id, job_type, status, attempts, max_attempts, error_code, error_message, scheduled_at, started_at, completed_at, created_at, updated_at")
+      .select("id, photo_id, consent_id, job_type, status, attempts, max_attempts, error_code, scheduled_at, started_at, completed_at, created_at, updated_at")
       .eq("studio_id", gallery.studio_id)
       .eq("gallery_id", gallery.id)
       .order("created_at", { ascending: false })
@@ -70,7 +70,16 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
       return respond({ success: false, error: "Unable to load face groups." }, 500);
     }
 
-    return respond({ success: true, jobs: jobs ?? [], groups: groups ?? [] });
+    const safeJobs = (jobs ?? []).map((job) => ({
+      ...job,
+      error_message: job.status === "failed"
+        ? "Processing failed. Please check the provider configuration or retry."
+        : job.status === "cancelled"
+          ? "Processing was cancelled because consent is no longer active."
+          : null,
+    }));
+
+    return respond({ success: true, jobs: safeJobs, groups: groups ?? [] });
   } catch (error) {
     console.error("Face job GET failed:", error);
     return respond({ success: false, error: "An unexpected server error occurred." }, 500);
