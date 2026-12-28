@@ -210,6 +210,23 @@ export async function POST(request: NextRequest) {
       .jpeg({ quality: 90 })
       .toBuffer();
 
+    // Recheck immediately before the external transfer. This cannot cancel a request
+    // already in flight, but avoids sending the crop if consent changed during download/cropping.
+    const { data: consentBeforeProvider, error: consentBeforeProviderError } = await admin
+      .from("face_search_consents")
+      .select("consent_status, expires_at")
+      .eq("id", activeJob.consent_id)
+      .eq("studio_id", activeJob.studio_id)
+      .eq("gallery_id", activeJob.gallery_id)
+      .maybeSingle();
+
+    if (consentBeforeProviderError || !consentBeforeProvider
+      || consentBeforeProvider.consent_status !== "granted"
+      || (consentBeforeProvider.expires_at
+        && new Date(consentBeforeProvider.expires_at).getTime() <= Date.now())) {
+      throw new Error("Consent was withdrawn or expired before provider processing.");
+    }
+
     const providerResponse = await fetch(providerEndpoint!.toString(), {
       method: "POST",
       redirect: "error",
