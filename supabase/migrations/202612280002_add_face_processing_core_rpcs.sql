@@ -105,10 +105,6 @@ begin
     raise exception 'Face region must be inside normalized image bounds';
   end if;
 
-  if p_embedding is null then
-    raise exception 'Embedding is required';
-  end if;
-
   -- Lock consent first, matching withdrawal and embedding saving.
   select *
     into v_consent
