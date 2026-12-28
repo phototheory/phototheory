@@ -1,7 +1,126 @@
--- PHOTOTHEORY: assign one explicitly consented embedding to a gallery face group.
--- Run this migration in Supabase before enabling the background worker.
--- The caller must be a trusted server using the service role. No client execution is granted.
+-- PHOTOTHEORY: keep face groups strictly scoped to one consented subject.
+-- Existing groups are split by consent before the new NOT NULL constraint is applied.
 
+alter table public.face_groups
+  add column if not exists consent_id uuid;
+
+do $migration$
+declare
+  v_group record;
+  v_consent record;
+  v_new_group_id uuid;
+  v_first_consent boolean;
+  v_next_label integer;
+begin
+  for v_group in
+    select g.id, g.studio_id, g.gallery_id, g.group_status, g.confidence_score
+    from public.face_groups g
+  loop
+    v_first_consent := true;
+
+    for v_consent in
+      select
+        e.consent_id,
+        count(*)::integer as face_count,
+        (array_agg(e.photo_id order by e.created_at))[1] as representative_photo_id
+      from public.face_group_members gm
+      join public.face_embeddings e
+        on e.id = gm.embedding_id
+       and e.studio_id = gm.studio_id
+       and e.gallery_id = gm.gallery_id
+      where gm.group_id = v_group.id
+        and gm.studio_id = v_group.studio_id
+        and gm.gallery_id = v_group.gallery_id
+      group by e.consent_id
+      order by e.consent_id
+    loop
+      if v_consent.consent_id is null then
+        raise exception 'Cannot migrate face group % because an embedding has no consent record', v_group.id;
+      end if;
+
+      if v_first_consent then
+        v_new_group_id := v_group.id;
+        update public.face_groups
+        set consent_id = v_consent.consent_id,
+            face_count = v_consent.face_count,
+            representative_photo_id = v_consent.representative_photo_id,
+            updated_at = pg_catalog.now()
+        where id = v_group.id
+          and studio_id = v_group.studio_id
+          and gallery_id = v_group.gallery_id;
+        v_first_consent := false;
+      else
+        select count(*)::integer + 1
+          into v_next_label
+        from public.face_groups
+        where studio_id = v_group.studio_id
+          and gallery_id = v_group.gallery_id;
+
+        insert into public.face_groups (
+          studio_id, gallery_id, consent_id, group_label,
+          representative_photo_id, face_count, group_status, confidence_score
+        ) values (
+          v_group.studio_id, v_group.gallery_id, v_consent.consent_id,
+          'Person ' || v_next_label::text,
+          v_consent.representative_photo_id, v_consent.face_count,
+          v_group.group_status, v_group.confidence_score
+        )
+        returning id into v_new_group_id;
+
+        update public.face_group_members gm
+        set group_id = v_new_group_id
+        where gm.group_id = v_group.id
+          and gm.studio_id = v_group.studio_id
+          and gm.gallery_id = v_group.gallery_id
+          and exists (
+            select 1
+            from public.face_embeddings e
+            where e.id = gm.embedding_id
+              and e.studio_id = gm.studio_id
+              and e.gallery_id = gm.gallery_id
+              and e.consent_id = v_consent.consent_id
+          );
+      end if;
+    end loop;
+
+    if v_first_consent then
+      delete from public.face_group_members
+      where group_id = v_group.id
+        and studio_id = v_group.studio_id
+        and gallery_id = v_group.gallery_id;
+
+      delete from public.face_groups
+      where id = v_group.id
+        and studio_id = v_group.studio_id
+        and gallery_id = v_group.gallery_id;
+    end if;
+  end loop;
+end;
+$migration$;
+
+alter table public.face_groups
+  alter column consent_id set not null;
+
+do $constraint$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conname = 'face_groups_consent_scope_fkey'
+      and conrelid = 'public.face_groups'::regclass
+  ) then
+    alter table public.face_groups
+      add constraint face_groups_consent_scope_fkey
+      foreign key (consent_id, studio_id, gallery_id)
+      references public.face_search_consents (id, studio_id, gallery_id)
+      on delete cascade;
+  end if;
+end;
+$constraint$;
+
+create index if not exists idx_face_groups_consent_scope
+  on public.face_groups (consent_id, studio_id, gallery_id);
+
+-- Assign one explicitly consented embedding to a group belonging to that same consent.
 create or replace function public.assign_face_embedding_to_group(
   p_embedding_id uuid,
   p_max_cosine_distance double precision default 0.35
@@ -45,14 +164,43 @@ begin
 
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(v_target.gallery_id::text));
 
-  -- Only compare embeddings whose own consent remains active and whose model matches.
-  select gm.group_id, (candidate.embedding OPERATOR(extensions.<=>) v_target.embedding)::double precision
+  -- Idempotency: do not move an embedding that has already been grouped.
+  select gm.group_id
+    into v_group_id
+  from public.face_group_members gm
+  join public.face_groups g
+    on g.id = gm.group_id
+   and g.studio_id = gm.studio_id
+   and g.gallery_id = gm.gallery_id
+  where gm.embedding_id = v_target.id
+    and gm.studio_id = v_target.studio_id
+    and gm.gallery_id = v_target.gallery_id
+    and g.consent_id = v_target.consent_id
+  limit 1;
+
+  if found then
+    return pg_catalog.jsonb_build_object(
+      'success', true,
+      'group_id', v_group_id,
+      'cosine_distance', 0
+    );
+  end if;
+
+  -- Never compare or group embeddings across separate consent records.
+  select gm.group_id,
+         (candidate.embedding OPERATOR(extensions.<=>) v_target.embedding)::double precision
     into v_group_id, v_distance
   from public.face_group_members gm
+  join public.face_groups g
+    on g.id = gm.group_id
+   and g.studio_id = gm.studio_id
+   and g.gallery_id = gm.gallery_id
+   and g.consent_id = v_target.consent_id
   join public.face_embeddings candidate
     on candidate.id = gm.embedding_id
    and candidate.studio_id = gm.studio_id
    and candidate.gallery_id = gm.gallery_id
+   and candidate.consent_id = v_target.consent_id
   join public.face_search_consents candidate_consent
     on candidate_consent.id = candidate.consent_id
    and candidate_consent.studio_id = candidate.studio_id
@@ -77,11 +225,11 @@ begin
     v_group_label := 'Person ' || v_group_count::text;
 
     insert into public.face_groups (
-      studio_id, gallery_id, group_label, representative_photo_id,
+      studio_id, gallery_id, consent_id, group_label, representative_photo_id,
       face_count, confidence_score
     ) values (
-      v_target.studio_id, v_target.gallery_id, v_group_label,
-      v_target.photo_id, 0, 1
+      v_target.studio_id, v_target.gallery_id, v_target.consent_id,
+      v_group_label, v_target.photo_id, 0, 1
     )
     returning id into v_group_id;
 
@@ -106,7 +254,8 @@ begin
       updated_at = pg_catalog.now()
   where g.id = v_group_id
     and g.studio_id = v_target.studio_id
-    and g.gallery_id = v_target.gallery_id;
+    and g.gallery_id = v_target.gallery_id
+    and g.consent_id = v_target.consent_id;
 
   return pg_catalog.jsonb_build_object(
     'success', true,
@@ -123,7 +272,6 @@ grant execute on function public.assign_face_embedding_to_group(uuid, double pre
 
 
 -- Mark a processing job complete while serializing against consent withdrawal.
--- Both this function and withdraw_face_search_consent lock the consent row first.
 create or replace function public.complete_face_embedding_job(p_job_id uuid)
 returns boolean
 language plpgsql
