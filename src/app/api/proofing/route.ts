@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { unstable_rethrow } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -556,6 +557,7 @@ export async function GET(request: NextRequest) {
       truncated: (count ?? 0) > MAX_RECORDS,
     });
   } catch (error) {
+    unstable_rethrow(error);
     console.error("Proofing dashboard API error:", error);
 
     return jsonResponse(
