@@ -41,7 +41,7 @@ function hashPassword(password: string): Promise<string> {
         return;
       }
 
-      resolve(`scrypt${salt}${derivedKey.toString("hex")}`);
+      resolve(`scrypt$${salt}$${derivedKey.toString("hex")}`);
     });
   });
 }
