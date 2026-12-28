@@ -10,6 +10,7 @@ import GalleryShareManager from "@/components/galleries/GalleryShareManager";
 import GalleryCommentModeration from "@/components/galleries/GalleryCommentModeration";
 import GalleryActivityDashboard from "@/components/galleries/GalleryActivityDashboard";
 import ClientEngagementReport from "@/components/galleries/ClientEngagementReport";
+import GalleryFaceConsentManager from "@/components/galleries/GalleryFaceConsentManager";
 
 type Props = {
   params: Promise<{
@@ -106,6 +107,8 @@ async function GalleryPageContent({ params }: Props) {
           <ClientEngagementReport galleryId={gallery.id} />
         </>
       )}
+
+      {canManageShares && <GalleryFaceConsentManager galleryId={gallery.id} />}
 
       {canModerateComments && (
         <GalleryCommentModeration galleryId={gallery.id} />
