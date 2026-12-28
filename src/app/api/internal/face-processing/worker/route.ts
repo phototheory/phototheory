@@ -212,16 +212,16 @@ export async function POST(request: NextRequest) {
     // saved it before a transient grouping or job-status failure.
     const { data: existingEmbeddings, error: existingEmbeddingError } = await admin
       .from("face_embeddings")
-      .select("id, face_index, face_region")
+      .select("id, consent_id, face_index, face_region")
       .eq("studio_id", job.studio_id)
       .eq("gallery_id", job.gallery_id)
-      .eq("photo_id", job.photo_id)
-      .eq("consent_id", job.consent_id);
+      .eq("photo_id", job.photo_id);
 
     if (existingEmbeddingError) throw new Error("Unable to check for a previously saved embedding.");
 
     const sameRegion = (existingEmbeddings ?? []).find((item) =>
-      JSON.stringify(item.face_region) === JSON.stringify(faceRegion)
+      item.consent_id === job.consent_id
+      && JSON.stringify(item.face_region) === JSON.stringify(faceRegion)
     );
 
     let savedEmbedding: { id: string } | null = sameRegion ? { id: sameRegion.id } : null;
