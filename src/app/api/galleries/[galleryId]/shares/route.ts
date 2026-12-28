@@ -84,7 +84,17 @@ async function authorizeGallery(galleryId: string) {
     .eq("id", galleryId)
     .maybeSingle();
 
-  if (galleryError || !gallery) {
+  if (galleryError) {
+    console.error("Gallery share lookup failed:", galleryError);
+    return {
+      error: jsonResponse(
+        { success: false, error: "Unable to verify gallery access." },
+        500
+      ),
+    };
+  }
+
+  if (!gallery) {
     return {
       error: jsonResponse(
         { success: false, error: "Gallery not found or inaccessible." },
