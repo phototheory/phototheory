@@ -106,6 +106,12 @@ export async function POST(request: NextRequest) {
   let job: FaceJob | null = null;
 
   try {
+    const { error: recoveryError } = await admin.rpc("recover_stale_face_search_jobs");
+    if (recoveryError) {
+      console.error("Stale face job recovery failed:", recoveryError);
+      return response({ success: false, error: "Unable to recover expired face-processing jobs." }, 500);
+    }
+
     const { data: claimed, error: claimError } = await admin.rpc("claim_face_search_job");
     if (claimError) {
       console.error("Face job claim failed:", claimError);
@@ -200,7 +206,8 @@ export async function POST(request: NextRequest) {
 
     const croppedFace = await sharp(orientedImage)
       .extract({ left, top, width: cropWidth, height: cropHeight })
-      .jpeg({ quality: 95 })
+      .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 90 })
       .toBuffer();
 
     const providerResponse = await fetch(providerEndpoint!.toString(), {
@@ -225,7 +232,21 @@ export async function POST(request: NextRequest) {
       throw new Error("Face provider returned HTTP " + providerResponse.status + ".");
     }
 
-    const providerData: unknown = await providerResponse.json();
+    const responseLength = Number(providerResponse.headers.get("content-length") ?? "0");
+    if (responseLength > 64 * 1024) {
+      throw new Error("Face provider response exceeds the allowed size.");
+    }
+    const providerBody = await providerResponse.text();
+    if (providerBody.length > 64 * 1024) {
+      throw new Error("Face provider response exceeds the allowed size.");
+    }
+
+    let providerData: unknown;
+    try {
+      providerData = JSON.parse(providerBody);
+    } catch {
+      throw new Error("Face provider returned invalid JSON.");
+    }
     if (!providerData || typeof providerData !== "object" || Array.isArray(providerData)) {
       throw new Error("Face provider returned an invalid response.");
     }
