@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">PHOTOTHEORY studio workflow</title>
+  <desc id="desc">A warm, minimal illustration of clients, projects, galleries, proofing and studio insights connected in one photography workspace.</desc>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbf9f5"/>
+      <stop offset="1" stop-color="#f0ece4"/>
+    </linearGradient>
+    <linearGradient id="sage" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#425b4b"/>
+      <stop offset="1" stop-color="#2e4437"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a98f6d"/>
+      <stop offset="1" stop-color="#c7ad89"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#33483b" flood-opacity=".09"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="560" rx="30" fill="url(#paper)"/>
+  <circle cx="1090" cy="70" r="150" fill="#d8c8ae" opacity=".16"/>
+  <circle cx="60" cy="520" r="190" fill="#a8b4a6" opacity=".13"/>
+
+  <text x="64" y="66" fill="#9a8263" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="700" letter-spacing="4">YOUR PHOTOGRAPHY WORKSPACE</text>
+  <text x="64" y="116" fill="#34483b" font-family="Arial,Helvetica,sans-serif" font-size="36" font-weight="700">Every part of your studio, in sync.</text>
+  <text x="64" y="150" fill="#68746a" font-family="Arial,Helvetica,sans-serif" font-size="17">From the first client conversation to the final gallery delivery.</text>
+
+  <path d="M168 300 H1032" fill="none" stroke="#c9b99f" stroke-width="3" stroke-linecap="round"/>
+  <path d="M168 300 H1032" fill="none" stroke="#9e896b" stroke-width="2" stroke-dasharray="5 13" stroke-linecap="round" opacity=".55">
+    <animate attributeName="stroke-dashoffset" from="0" to="-72" dur="4s" repeatCount="indefinite"/>
+  </path>
+  <circle r="7" fill="#a98f6d">
+    <animateMotion dur="7s" repeatCount="indefinite" path="M168 300 H1032"/>
+  </circle>
+
+  <g filter="url(#softShadow)">
+    <rect x="58" y="218" width="190" height="164" rx="20" fill="#ffffff"/>
+    <rect x="286" y="218" width="190" height="164" rx="20" fill="#ffffff"/>
+    <rect x="514" y="218" width="190" height="164" rx="20" fill="#ffffff"/>
+    <rect x="742" y="218" width="190" height="164" rx="20" fill="#ffffff"/>
+    <rect x="970" y="218" width="172" height="164" rx="20" fill="#ffffff"/>
+  </g>
+
+  <g fill="none" stroke="#a98f6d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="153" cy="260" r="12"/>
+    <path d="M132 291c3-17 39-17 42 0"/>
+    <rect x="359" y="247" width="44" height="31" rx="5"/>
+    <path d="M368 257h26M368 266h18"/>
+    <rect x="586" y="247" width="46" height="34" rx="5"/>
+    <circle cx="600" cy="260" r="5"/>
+    <path d="M590 275l12-10 8 7 9-9"/>
+    <rect x="814" y="247" width="44" height="34" rx="5"/>
+    <path d="M823 257h26M823 266h20M823 275h13"/>
+    <path d="M1028 280v-21h10v21M1045 280v-34h10v34M1062 280v-15h10v15"/>
+  </g>
+
+  <g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
+    <text x="153" y="323" fill="#34483b" font-size="18" font-weight="700">CLIENTS</text>
+    <text x="153" y="348" fill="#788078" font-size="13">People &amp; details</text>
+    <text x="381" y="323" fill="#34483b" font-size="18" font-weight="700">PROJECTS</text>
+    <text x="381" y="348" fill="#788078" font-size="13">Plans &amp; tasks</text>
+    <text x="609" y="323" fill="#34483b" font-size="18" font-weight="700">GALLERIES</text>
+    <text x="609" y="348" fill="#788078" font-size="13">Photos &amp; delivery</text>
+    <text x="837" y="323" fill="#34483b" font-size="18" font-weight="700">PROOFING</text>
+    <text x="837" y="348" fill="#788078" font-size="13">Selections &amp; feedback</text>
+    <text x="1056" y="323" fill="#34483b" font-size="18" font-weight="700">INSIGHTS</text>
+    <text x="1056" y="348" fill="#788078" font-size="13">Activity &amp; reports</text>
+  </g>
+
+  <rect x="64" y="432" width="1072" height="1" fill="#d9d1c5"/>
+  <rect x="64" y="461" width="38" height="4" rx="2" fill="url(#bronze)"/>
+  <text x="64" y="496" fill="#34483b" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="700" letter-spacing="2">PHOTOTHEORY</text>
+  <text x="64" y="523" fill="#788078" font-family="Arial,Helvetica,sans-serif" font-size="15">Photography, intelligently connected.</text>
+  <text x="1136" y="505" fill="#9a8263" font-family="Arial,Helvetica,sans-serif" font-size="13" text-anchor="end">A clearer way to run your studio</text>
+</svg>
