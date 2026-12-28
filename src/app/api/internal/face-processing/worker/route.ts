@@ -235,14 +235,10 @@ export async function POST(request: NextRequest) {
     });
     if (groupingError) throw new Error(groupingError.message || "Unable to assign the face to a group.");
 
-    const { error: completeError } = await admin.from("face_search_jobs").update({
-      status: "completed",
-      error_code: null,
-      error_message: null,
-      completed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }).eq("id", job.id).eq("status", "processing");
-    if (completeError) throw new Error("The embedding was saved, but the job status could not be completed.");
+    const { error: completeError } = await admin.rpc("complete_face_embedding_job", {
+      p_job_id: job.id,
+    });
+    if (completeError) throw new Error(completeError.message || "Consent was withdrawn before the job could be completed.");
 
     return response({ success: true, processed: true, jobId: job.id, message: "Selected face processed and grouped." });
   } catch (error) {
