@@ -46,7 +46,7 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(v_target.gallery_id::text));
 
   -- Only compare embeddings whose own consent remains active and whose model matches.
-  select gm.group_id, (candidate.embedding <=> v_target.embedding)::double precision
+  select gm.group_id, (candidate.embedding OPERATOR(extensions.<=>) v_target.embedding)::double precision
     into v_group_id, v_distance
   from public.face_group_members gm
   join public.face_embeddings candidate
@@ -64,7 +64,7 @@ begin
     and candidate.model_version = v_target.model_version
     and candidate_consent.consent_status = 'granted'
     and (candidate_consent.expires_at is null or candidate_consent.expires_at > pg_catalog.now())
-  order by candidate.embedding <=> v_target.embedding
+  order by candidate.embedding OPERATOR(extensions.<=>) v_target.embedding
   limit 1;
 
   if v_group_id is null or v_distance is null or v_distance > p_max_cosine_distance then
