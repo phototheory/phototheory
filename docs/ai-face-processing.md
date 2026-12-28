@@ -24,9 +24,9 @@ The application expects these Supabase functions to exist:
 
 The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`. Migration \`202612280003_harden_face_withdrawal_concurrency.sql\` serializes grouping and withdrawal on the consent row and cancels queued and processing jobs. Migration \`202612280004_limit_claims_to_supported_face_jobs.sql\` limits the current claim RPC to \`generate_embeddings\`, the only job type implemented by this worker.
 
-These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these two files alone cannot initialize an empty Supabase project.
+These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these feature migrations cannot initialize an empty Supabase project.
 
-For the existing development project, if the grouping migration has already been applied, do not rerun it. Apply only the new core-RPC migration, then verify the function signatures and service-role-only execute grants. For a new project, first provision the complete base schema and required extensions, then apply these feature migrations in timestamp order.
+For the existing development project, if migrations 001, 002 and 003 have already been applied, apply only migration 004 next. Verify the function definition and service-role-only execute grant afterward. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 004 in timestamp order.
 
 ## Worker environment
 
