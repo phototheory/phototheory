@@ -97,7 +97,7 @@ Call it from a trusted scheduler or queue runner, not from a public browser. A s
 1. Apply and verify the grouping migration in Supabase.
 2. Configure a commercially licensed 512-dimensional provider and test its exact response contract.
 3. Configure the worker secret and a trusted scheduler.
-4. Add the SQL definitions for the four previously manual RPCs to the repository's migration history.
+4. Apply the core-RPC migration and verify all four function definitions and service-role-only execute grants.
 5. Run TypeScript, unit, integration and concurrency tests against a non-production Supabase project.
 6. Test withdrawal while a provider request is running, expiry, retry idempotency, duplicate selections, cross-studio access and storage deletion.
 7. Confirm provider-side deletion/retention and legal consent requirements for each jurisdiction.
