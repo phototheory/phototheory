@@ -232,6 +232,10 @@ declare
   v_studio_id uuid;
   v_gallery_id uuid;
 begin
+  if p_embedding is null then
+    raise exception 'Embedding is required';
+  end if;
+
   -- Read identifiers without locking the job.
   select consent_id, studio_id, gallery_id
     into v_consent_id, v_studio_id, v_gallery_id
