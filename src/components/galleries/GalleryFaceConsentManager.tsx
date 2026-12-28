@@ -225,7 +225,7 @@ export default function GalleryFaceConsentManager({ galleryId }: Props) {
         </div>
       )}
       <p className="mt-4 text-xs text-[#99958c]">
-        Withdrawn records are retained as a consent-status record. Face processing and deletion of any associated biometric data require separate enforcement in the processing pipeline, which is not enabled yet.
+        Withdrawn records remain as a consent audit record. The withdrawal database function cancels queued jobs and deletes embeddings associated with that consent. A worker must still recheck consent before saving any result.
       </p>
     </section>
   );
