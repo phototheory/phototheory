@@ -46,6 +46,18 @@ function isFaceJob(value: unknown): value is FaceJob {
     && typeof job.max_attempts === "number";
 }
 
+function sameFaceRegion(left: unknown, right: unknown) {
+  if (!left || typeof left !== "object" || Array.isArray(left)
+    || !right || typeof right !== "object" || Array.isArray(right)) return false;
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  return ["x", "y", "width", "height"].every((key) =>
+    typeof a[key] === "number"
+    && typeof b[key] === "number"
+    && Math.abs((a[key] as number) - (b[key] as number)) < 0.000001
+  );
+}
+
 function validEmbedding(value: unknown): value is number[] {
   return Array.isArray(value)
     && value.length === 512
@@ -221,7 +233,7 @@ export async function POST(request: NextRequest) {
 
     const sameRegion = (existingEmbeddings ?? []).find((item) =>
       item.consent_id === job.consent_id
-      && JSON.stringify(item.face_region) === JSON.stringify(faceRegion)
+      && sameFaceRegion(item.face_region, faceRegion)
     );
 
     let savedEmbedding: { id: string } | null = sameRegion ? { id: sameRegion.id } : null;
