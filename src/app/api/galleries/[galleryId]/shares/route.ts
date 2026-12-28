@@ -2,7 +2,7 @@
 import {
   randomBytes,
   createHash,
-  scryptSync,
+  scrypt,
 } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -12,6 +12,7 @@ import {
   normalizeGalleryShareRequest,
   toGalleryShareSummary,
 } from "@/lib/galleries/shares";
+import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 
 function jsonResponse(
   data: Record<string, unknown>,
@@ -30,11 +31,19 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-function hashPassword(password: string): string {
+function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
-  const derivedKey = scryptSync(password, salt, 64).toString("hex");
 
-  return `scrypt$${salt}$${derivedKey}`;
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, 64, (error, derivedKey) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+
+      resolve(`scrypt${salt}${derivedKey.toString("hex")}`);
+    });
+  });
 }
 
 function isValidUuid(value: string): boolean {
@@ -195,13 +204,14 @@ export async function POST(
 
     if ("error" in access) return access.error;
 
-    let body: unknown;
+    const body = await parsePublicJsonBody(request);
 
-    try {
-      body = await request.json();
-    } catch {
+    if (!body) {
       return jsonResponse(
-        { success: false, error: "Invalid JSON request." },
+        {
+          success: false,
+          error: "Invalid or oversized JSON request body.",
+        },
         400
       );
     }
@@ -229,7 +239,7 @@ export async function POST(
     const shareToken = randomBytes(32).toString("base64url");
     const shareTokenHash = hashToken(shareToken);
     const passwordHash = password
-      ? hashPassword(password)
+      ? await hashPassword(password)
       : null;
 
     const admin = createAdminClient();
