@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupActiveStudioMembership } from "@/lib/auth/studio-membership";
 import { isValidGalleryPhotoStorageKey } from "@/lib/face-search/validation";
-import { isFaceProcessingConfigured } from "@/lib/face-search/provider";
+import { isFaceEmbeddingProviderHealthy } from "@/lib/face-search/provider";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROLES = ["owner", "admin", "photographer"] as const;
@@ -217,7 +217,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
       members: membersByGroup.get(group.id) ?? [],
     }));
 
-    return respond({ success: true, providerConfigured: isFaceProcessingConfigured(), jobs: safeJobs, groups: safeGroups });
+    return respond({ success: true, providerConfigured: await isFaceEmbeddingProviderHealthy(), jobs: safeJobs, groups: safeGroups });
   } catch (error) {
     console.error("Face job GET failed:", error);
     return respond({ success: false, error: "An unexpected server error occurred." }, 500);
