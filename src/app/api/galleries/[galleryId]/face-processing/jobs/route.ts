@@ -93,10 +93,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
     // unless its exact consent record is still granted and unexpired.
     const consentIds = [...new Set((groupRows ?? []).map((group) => group.consent_id).filter(Boolean))] as string[];
     let activeConsentIds = new Set<string>();
+    const activeSubjectRefByConsentId = new Map<string, string>();
     if (consentIds.length) {
       const { data: consentRows, error: consentError } = await admin
         .from("face_search_consents")
-        .select("id, consent_status, expires_at")
+        .select("id, subject_ref, consent_status, expires_at")
         .eq("studio_id", gallery.studio_id)
         .eq("gallery_id", gallery.id)
         .in("id", consentIds);
@@ -107,10 +108,14 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
       }
 
       const now = Date.now();
-      activeConsentIds = new Set((consentRows ?? [])
-        .filter((consent) => consent.consent_status === "granted"
-          && (!consent.expires_at || new Date(consent.expires_at).getTime() > now))
-        .map((consent) => consent.id));
+      const activeConsents = (consentRows ?? []).filter((consent) =>
+        consent.consent_status === "granted"
+        && (!consent.expires_at || new Date(consent.expires_at).getTime() > now)
+      );
+      activeConsentIds = new Set(activeConsents.map((consent) => consent.id));
+      for (const consent of activeConsents) {
+        activeSubjectRefByConsentId.set(consent.id, consent.subject_ref);
+      }
     }
 
     const visibleGroups = (groupRows ?? []).filter((group) => activeConsentIds.has(group.consent_id));
@@ -211,6 +216,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
 
     const safeGroups = visibleGroups.map((group) => ({
       id: group.id,
+      subject_ref: activeSubjectRefByConsentId.get(group.consent_id) ?? "",
       group_label: group.group_label,
       representative_photo_id: group.representative_photo_id,
       face_count: group.face_count,
