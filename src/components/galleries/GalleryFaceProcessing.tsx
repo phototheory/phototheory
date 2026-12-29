@@ -57,7 +57,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [region, setRegion] = useState<FaceRegion | null>(null);
   const [loading, setLoading] = useState(true);
-  const [providerConfigured, setProviderConfigured] = useState(false);
+  const [providerReady, setProviderReady] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoPage, setPhotoPage] = useState(0);
   const [hasMorePhotos, setHasMorePhotos] = useState(false);
@@ -92,7 +92,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     setConsentId((current) =>
       nextConsents.some((item) => item.id === current && validConsent(item)) ? current : ""
     );
-    setProviderConfigured(jobData.providerConfigured === true);
+    setProviderReady(jobData.providerReady === true);
     setJobs(jobData.jobs ?? []);
     setGroups(jobData.groups ?? []);
   }, [galleryId]);
@@ -318,17 +318,17 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
         <div>
           <h2 className="text-lg font-semibold text-[#171717]">AI face processing</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-[#77766f]">
-            Select one person with active documented consent, choose a photo and manually mark only that person's face. Other people in the gallery are not processed automatically.
+            Select one person with active documented consent, choose a photo and manually mark only that person's face. Include the full face from forehead to chin with a little space around it, and keep other faces outside the rectangle. The crop is checked for exactly one face. Other people in the gallery are not processed automatically.
           </p>
         </div>
         <span className="rounded-full bg-[#f5f2ec] px-3 py-1 text-xs font-medium text-[#34483b]">Photographer-reviewed</span>
       </div>
 
-      {!providerConfigured && (
+      {!providerReady && (
         <div role="status" className="mt-4 rounded-xl border border-[#e8e3da] bg-[#f5f2ec] p-4">
-          <p className="text-sm font-medium text-[#34342f]">AI processing is not configured</p>
+          <p className="text-sm font-medium text-[#34342f]">AI provider is not ready</p>
           <p className="mt-1 text-sm leading-6 text-[#77766f]">
-            Face selection and consent records are available, but new processing jobs stay disabled until the server has an approved HTTPS embedding provider, model name and version, and the worker secret configured.
+            Face selection and consent records are available, but new jobs stay disabled until the HTTPS embedding service is reachable, its model is loaded, and the worker settings are valid.
           </p>
         </div>
       )}
@@ -435,7 +435,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
             <button
               type="button"
               onClick={() => void queueProcessing()}
-              disabled={!providerConfigured || submitting || !selectedPhoto || !consentId || !region || !activeConsents.some((item) => item.id === consentId)}
+              disabled={!providerReady || submitting || !selectedPhoto || !consentId || !region || !activeConsents.some((item) => item.id === consentId)}
               className="rounded-lg bg-[#34483b] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? "Queueing..." : "Process selected face"}
