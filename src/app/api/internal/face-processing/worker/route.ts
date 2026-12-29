@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import sharp from "sharp";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isValidFaceRegion, isValidGalleryPhotoStorageKey, type FaceRegion } from "@/lib/face-search/validation";
+import { getFaceRegionPixelBounds, getOrientedImageDimensions, isValidFaceRegion, isValidGalleryPhotoStorageKey, type FaceRegion } from "@/lib/face-search/validation";
 import { getFaceEmbeddingProviderConfig, parseFaceEmbeddingProviderResponse } from "@/lib/face-search/provider";
 
 export const maxDuration = 60;
@@ -203,7 +203,7 @@ export async function POST(request: NextRequest) {
     // The provider never receives pixels outside the photographer-approved rectangle.
     const sourceBuffer = Buffer.from(await imageBlob.arrayBuffer());
     const sourceImage = sharp(sourceBuffer, {
-      limitInputPixels: 40_000_000,
+      limitInputPixels: 80_000_000,
       failOn: "error",
     });
     const sourceMetadata = await sourceImage.metadata();
@@ -215,24 +215,32 @@ export async function POST(request: NextRequest) {
     if (sourceMetadata.format !== expectedFormat) {
       throw new Error("The source photo content does not match its recorded image type.");
     }
-    const { data: orientedImage, info: orientedInfo } = await sharp(sourceBuffer, {
-      limitInputPixels: 40_000_000,
-      failOn: "error",
-    })
-      .rotate()
-      .toBuffer({ resolveWithObject: true });
 
-    const left = Math.max(0, Math.min(orientedInfo.width - 1, Math.floor(faceRegion.x * orientedInfo.width)));
-    const top = Math.max(0, Math.min(orientedInfo.height - 1, Math.floor(faceRegion.y * orientedInfo.height)));
-    const cropWidth = Math.min(orientedInfo.width - left, Math.max(1, Math.ceil(faceRegion.width * orientedInfo.width)));
-    const cropHeight = Math.min(orientedInfo.height - top, Math.max(1, Math.ceil(faceRegion.height * orientedInfo.height)));
-
-    if (cropWidth < 32 || cropHeight < 32) {
+    const orientedDimensions = getOrientedImageDimensions(
+      sourceMetadata.width,
+      sourceMetadata.height,
+      sourceMetadata.orientation
+    );
+    if (!orientedDimensions) {
+      throw new Error("The source photo dimensions or orientation are invalid.");
+    }
+    const cropBounds = getFaceRegionPixelBounds(
+      faceRegion,
+      orientedDimensions.width,
+      orientedDimensions.height
+    );
+    if (!cropBounds || cropBounds.width < 32 || cropBounds.height < 32) {
       throw new Error("The selected face region is too small. Select a larger rectangle.");
     }
 
-    const croppedFace = await sharp(orientedImage)
-      .extract({ left, top, width: cropWidth, height: cropHeight })
+    // Keep the crop inside libvips' processing pipeline. This avoids allocating a
+    // second full-resolution oriented image for high-resolution wedding originals.
+    const croppedFace = await sharp(sourceBuffer, {
+      limitInputPixels: 80_000_000,
+      failOn: "error",
+    })
+      .rotate()
+      .extract(cropBounds)
       .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 90 })
       .toBuffer();
