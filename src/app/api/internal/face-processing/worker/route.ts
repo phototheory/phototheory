@@ -3,7 +3,8 @@ import { timingSafeEqual } from "node:crypto";
 import sharp from "sharp";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isValidFaceEmbedding, isValidFaceRegion, isValidGalleryPhotoStorageKey, type FaceRegion } from "@/lib/face-search/validation";
+import { isValidFaceRegion, isValidGalleryPhotoStorageKey, type FaceRegion } from "@/lib/face-search/validation";
+import { parseFaceEmbeddingProviderResponse } from "@/lib/face-search/provider";
 
 export const maxDuration = 60;
 
@@ -294,15 +295,9 @@ export async function POST(request: NextRequest) {
     } catch {
       throw new Error("Face provider returned invalid JSON.");
     }
-    if (!providerData || typeof providerData !== "object" || Array.isArray(providerData)) {
-      throw new Error("Face provider returned an invalid response.");
-    }
-    const result = providerData as Record<string, unknown>;
-    if (!isValidFaceEmbedding(result.embedding)) throw new Error("Face provider must return exactly 512 finite embedding values.");
-
-    const quality = typeof result.quality_score === "number" && Number.isFinite(result.quality_score)
-      ? Math.max(0, Math.min(1, result.quality_score))
-      : null;
+    const providerResult = parseFaceEmbeddingProviderResponse(providerData);
+    const embedding = providerResult.embedding;
+    const quality = providerResult.qualityScore;
 
     // Reuse an embedding for this exact consent and selected region if a prior attempt
     // saved it before a transient grouping or job-status failure.
@@ -338,7 +333,7 @@ export async function POST(request: NextRequest) {
       // The database RPC rechecks consent and job state before inserting.
       const { error: saveError } = await admin.rpc("save_face_embedding_for_job", {
         p_job_id: activeJob.id,
-        p_embedding: "[" + result.embedding.join(",") + "]",
+        p_embedding: "[" + embedding.join(",") + "]",
         p_face_index: faceIndex,
         p_face_region: faceRegion,
         p_quality_score: quality,
