@@ -23,6 +23,8 @@ The application expects these Supabase functions to exist:
 - \`create_face_embedding_job\`
 - \`claim_face_search_job\`
 - \`save_face_embedding_for_job\`
+- \`complete_face_embedding_job\`
+- \`recover_stale_face_search_jobs\`
 - \`withdraw_face_search_consent\`
 - \`retry_face_embedding_job\` (provided in migration 006)
 - \`set_face_group_review_status\` (provided in migration 007)
