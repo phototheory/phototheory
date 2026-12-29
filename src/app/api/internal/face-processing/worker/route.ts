@@ -97,6 +97,13 @@ export async function POST(request: NextRequest) {
   if (!workerSecret) return response({ success: false, error: "Face worker is not configured." }, 503);
   if (!secretMatches(request, workerSecret)) return response({ success: false, error: "Unauthorized." }, 401);
 
+  const admin = createAdminClient();
+  const { error: expiryError } = await admin.rpc("expire_face_search_consents");
+  if (expiryError) {
+    console.error("Expired face consent cleanup failed:", expiryError);
+    return response({ success: false, error: "Unable to apply expired face-search consent cleanup." }, 500);
+  }
+
   const providerUrl = process.env.FACE_EMBEDDING_PROVIDER_URL;
   const providerToken = process.env.FACE_EMBEDDING_PROVIDER_TOKEN;
   let providerEndpoint: URL | null = null;
@@ -114,7 +121,6 @@ export async function POST(request: NextRequest) {
     return response({ success: false, error: "Face embedding provider URL, token, model name and model version must be configured explicitly." }, 503);
   }
 
-  const admin = createAdminClient();
   let job: FaceJob | null = null;
 
   try {
