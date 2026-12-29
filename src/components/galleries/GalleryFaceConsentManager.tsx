@@ -194,7 +194,7 @@ export default function GalleryFaceConsentManager({ galleryId }: Props) {
           Face search uses biometric face data to identify and group photos of a person within this gallery. Obtain that person's informed, documented permission before recording consent. They can withdraw permission. Do not add a subject or process their face if permission has not been received.
         </p>
         <p className="mt-2 text-xs text-[#77766f]">
-          Only a documented signed form or other documented permission can be recorded here. A client-facing checkbox flow will be added separately.
+          Upload a PDF, JPEG, or PNG copy of the signed form or other documented permission before recording consent. Evidence is stored privately and retained as an audit record after withdrawal. A client-facing checkbox flow will be added separately.
         </p>
       </div>
 
