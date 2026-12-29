@@ -178,6 +178,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
           const photo = photoById.get(embedding.photo_id);
           const entry = {
             id: member.id,
+            embeddingId: embedding.id,
             photoId: embedding.photo_id,
             fileName: photo?.file_name ?? "Gallery photo",
             faceRegion: embedding.face_region,
