@@ -16,7 +16,7 @@ declare
   v_deleted_groups integer := 0;
   v_rows integer := 0;
 begin
-  create temp table if not exists pg_temp.expired_face_groups (
+  create temp table if not exists expired_face_groups (
     group_id uuid primary key
   ) on commit drop;
 
