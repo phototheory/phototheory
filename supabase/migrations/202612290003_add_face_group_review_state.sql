@@ -4,7 +4,7 @@
 alter table public.face_groups
   add column review_status text not null default 'needs_review',
   add column reviewed_at timestamptz,
-  add column reviewed_by uuid references auth.users(id) on delete set null;
+  add column reviewed_by uuid references auth.users(id) on delete restrict;
 
 alter table public.face_groups
   add constraint face_groups_review_status_check
@@ -35,7 +35,7 @@ declare
   v_expires_at timestamptz;
   v_updated_group public.face_groups%rowtype;
 begin
-  if p_review_status not in ('needs_review', 'reviewed') then
+  if p_review_status is null or p_review_status not in ('needs_review', 'reviewed') then
     raise exception 'Invalid face group review status';
   end if;
 
