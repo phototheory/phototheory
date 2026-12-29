@@ -45,46 +45,96 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [region, setRegion] = useState<FaceRegion | null>(null);
   const [loading, setLoading] = useState(true);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoPage, setPhotoPage] = useState(0);
+  const [hasMorePhotos, setHasMorePhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [photoError, setPhotoError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const load = useCallback(async () => {
-    const [photoResponse, consentResponse, jobResponse] = await Promise.all([
-      fetch(`/api/galleries/${galleryId}/photos?page=1`, { cache: "no-store" }),
+  const loadWorkspace = useCallback(async () => {
+    const [consentResponse, jobResponse] = await Promise.all([
       fetch(`/api/galleries/${galleryId}/face-consents`, { cache: "no-store" }),
       fetch(`/api/galleries/${galleryId}/face-processing/jobs`, { cache: "no-store" }),
     ]);
-    const [photoData, consentData, jobData] = await Promise.all([
-      photoResponse.json(), consentResponse.json(), jobResponse.json(),
+    const [consentData, jobData] = await Promise.all([
+      consentResponse.json(),
+      jobResponse.json(),
     ]);
-    if (!photoResponse.ok || !photoData.success) throw new Error(photoData.error || "Unable to load gallery photos.");
-    if (!consentResponse.ok || !consentData.success) throw new Error(consentData.error || "Unable to load consent records.");
-    if (!jobResponse.ok || !jobData.success) throw new Error(jobData.error || "Unable to load processing jobs.");
-    setPhotos(photoData.photos ?? []);
-    setConsents(consentData.consents ?? []);
+
+    if (!consentResponse.ok || !consentData.success) {
+      throw new Error(consentData.error || "Unable to load consent records.");
+    }
+    if (!jobResponse.ok || !jobData.success) {
+      throw new Error(jobData.error || "Unable to load processing jobs.");
+    }
+
+    const nextConsents: Consent[] = consentData.consents ?? [];
+    setConsents(nextConsents);
+    setConsentId((current) =>
+      nextConsents.some((item) => item.id === current && validConsent(item)) ? current : ""
+    );
     setJobs(jobData.jobs ?? []);
     setGroups(jobData.groups ?? []);
   }, [galleryId]);
 
+  const loadPhotos = useCallback(async (page: number, append: boolean) => {
+    setPhotoLoading(true);
+    setPhotoError("");
+    try {
+      // Gallery photo pages are zero-indexed. Page 0 is the first 100 photos.
+      const response = await fetch(`/api/galleries/${galleryId}/photos?page=${page}`, {
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Unable to load gallery photos.");
+      }
+
+      const nextPhotos: Photo[] = data.photos ?? [];
+      setPhotos((current) => append ? [...current, ...nextPhotos] : nextPhotos);
+      setPhotoPage(page);
+      setHasMorePhotos(data.hasMore === true);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to load gallery photos.";
+      setPhotoError(message);
+      throw err;
+    } finally {
+      setPhotoLoading(false);
+    }
+  }, [galleryId]);
+
   useEffect(() => {
     let active = true;
-    load().catch((err) => {
-      if (active) setError(err instanceof Error ? err.message : "Unable to load face processing.");
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
-  }, [load]);
+
+    loadWorkspace()
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load face processing.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    loadPhotos(0, false).catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [loadWorkspace, loadPhotos]);
 
   useEffect(() => {
     const hasActiveJobs = jobs.some((job) => job.status === "queued" || job.status === "processing");
     if (!hasActiveJobs) return;
+
     const timer = window.setInterval(() => {
-      load().catch((err) => setError(err instanceof Error ? err.message : "Unable to refresh processing status."));
+      loadWorkspace().catch((err) => {
+        setError(err instanceof Error ? err.message : "Unable to refresh processing status.");
+      });
     }, 5000);
+
     return () => window.clearInterval(timer);
-  }, [jobs, load]);
+  }, [jobs, loadWorkspace]);
 
   function pointFromEvent(event: PointerEvent<HTMLDivElement>) {
     const image = imageRef.current;
@@ -98,7 +148,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   }
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (!selectedPhoto || !consentId || !imageRef.current) return;
+    if (!selectedPhoto || !activeConsents.some((item) => item.id === consentId) || !imageRef.current) return;
     const point = pointFromEvent(event);
     if (!point) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -115,7 +165,8 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     const x = Math.min(dragStart.x, point.x);
     const y = Math.min(dragStart.y, point.y);
     setRegion({
-      x, y,
+      x,
+      y,
       width: Math.abs(point.x - dragStart.x),
       height: Math.abs(point.y - dragStart.y),
     });
@@ -126,12 +177,14 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     const point = pointFromEvent(event);
     setDragStart(null);
     if (!point) return;
+
     const next = {
       x: Math.min(dragStart.x, point.x),
       y: Math.min(dragStart.y, point.y),
       width: Math.abs(point.x - dragStart.x),
       height: Math.abs(point.y - dragStart.y),
     };
+
     if (next.width < 0.02 || next.height < 0.02) {
       setRegion(null);
       setError("Draw a larger rectangle around the person's face.");
@@ -141,10 +194,11 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   }
 
   async function queueProcessing() {
-    if (!selectedPhoto || !consentId || !region) {
-      setError("Choose a consenting subject, select a photo and draw a face region first.");
+    if (!selectedPhoto || !consentId || !region || !activeConsents.some((item) => item.id === consentId)) {
+      setError("Choose an active consenting subject, select a photo and draw a face region first.");
       return;
     }
+
     setSubmitting(true);
     setError("");
     setNotice("");
@@ -155,9 +209,11 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
         body: JSON.stringify({ consentId, photoId: selectedPhoto.id, faceRegion: region }),
       });
       const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || "Unable to queue face processing.");
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Unable to queue face processing.");
+      }
       setNotice(data.message || "Face-processing job queued.");
-      await load();
+      await loadWorkspace();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to queue face processing.");
     } finally {
@@ -185,12 +241,18 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
           <select
             id="face-consent-subject"
             value={consentId}
-            onChange={(event) => { setConsentId(event.target.value); setRegion(null); }}
+            onChange={(event) => {
+              setConsentId(event.target.value);
+              setRegion(null);
+              setError("");
+            }}
             className="w-full rounded-lg border border-[#ded8ce] bg-white px-3 py-2 text-sm text-[#34342f]"
           >
             <option value="">Choose active consent</option>
             {activeConsents.map((consent) => (
-              <option key={consent.id} value={consent.id}>Subject {consents.findIndex((item) => item.id === consent.id) + 1} · {consent.subject_ref.slice(0, 8)}</option>
+              <option key={consent.id} value={consent.id}>
+                Subject {consents.findIndex((item) => item.id === consent.id) + 1} · {consent.subject_ref.slice(0, 8)}
+              </option>
             ))}
           </select>
 
@@ -202,12 +264,41 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
               const photo = photos.find((item) => item.id === event.target.value) ?? null;
               setSelectedPhoto(photo);
               setRegion(null);
+              setError("");
             }}
             className="w-full rounded-lg border border-[#ded8ce] bg-white px-3 py-2 text-sm text-[#34342f]"
           >
             <option value="">Choose a photo</option>
-            {photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.fileName}</option>)}
+            {photos.map((photo) => (
+              <option key={photo.id} value={photo.id}>{photo.fileName}</option>
+            ))}
           </select>
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[#99958c]">
+              {photos.length} photo{photos.length === 1 ? "" : "s"} loaded
+            </p>
+            {hasMorePhotos && (
+              <button
+                type="button"
+                onClick={() => void loadPhotos(photoPage + 1, true).catch(() => undefined)}
+                disabled={photoLoading}
+                className="text-xs font-medium text-[#34483b] underline underline-offset-2 disabled:opacity-50"
+              >
+                {photoLoading ? "Loading photos..." : "Load more photos"}
+              </button>
+            )}
+          </div>
+          {photoError && (
+            <p role="alert" className="mt-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {photoError}
+            </p>
+          )}
+          {!photoError && !photoLoading && photos.length === 0 && (
+            <p className="mt-2 rounded-lg bg-[#f5f2ec] p-3 text-sm text-[#77766f]">
+              No ready photos are available in this gallery.
+            </p>
+          )}
 
           {selectedPhoto?.previewUrl ? (
             <div
@@ -246,7 +337,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
             <button
               type="button"
               onClick={() => void queueProcessing()}
-              disabled={submitting || !selectedPhoto || !consentId || !region}
+              disabled={submitting || !selectedPhoto || !consentId || !region || !activeConsents.some((item) => item.id === consentId)}
               className="rounded-lg bg-[#34483b] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? "Queueing..." : "Process selected face"}
@@ -275,7 +366,9 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                       <span className="text-xs font-medium text-[#34342f]">{job.job_type.replaceAll("_", " ")}</span>
                       <span className="rounded-full bg-[#f5f2ec] px-2 py-1 text-xs capitalize text-[#55534d]">{job.status}</span>
                     </div>
-                    <p className="mt-1 break-all text-[11px] text-[#99958c]">Job {job.id.slice(0, 8)} · attempt {job.attempts}/{job.max_attempts}</p>
+                    <p className="mt-1 break-all text-[11px] text-[#99958c]">
+                      Job {job.id.slice(0, 8)} · attempt {job.attempts}/{job.max_attempts}
+                    </p>
                     {job.error_message && <p className="mt-1 text-xs text-red-700">{job.error_message}</p>}
                   </li>
                 ))}
@@ -300,7 +393,9 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                 ))}
               </ul>
             )}
-            <p className="mt-3 text-xs leading-5 text-[#99958c]">Groups are generated only from manually selected faces with active consent. Similarity grouping is automated and should be reviewed before client-facing use.</p>
+            <p className="mt-3 text-xs leading-5 text-[#99958c]">
+              Groups are generated only from manually selected faces with active consent. Similarity grouping is automated and should be reviewed before client-facing use.
+            </p>
           </div>
         </div>
       </div>
