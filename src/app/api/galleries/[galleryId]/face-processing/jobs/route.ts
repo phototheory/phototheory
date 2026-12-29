@@ -78,7 +78,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
 
     const { data: groupRows, error: groupsError } = await admin
       .from("face_groups")
-      .select("id, consent_id, group_label, representative_photo_id, face_count, group_status, confidence_score, created_at, updated_at")
+      .select("id, consent_id, group_label, representative_photo_id, face_count, group_status, confidence_score, review_status, reviewed_at, created_at, updated_at")
       .eq("studio_id", gallery.studio_id)
       .eq("gallery_id", gallery.id)
       .order("created_at", { ascending: true })
@@ -216,6 +216,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
       face_count: group.face_count,
       group_status: group.group_status,
       confidence_score: group.confidence_score,
+      review_status: group.review_status,
+      reviewed_at: group.reviewed_at,
       created_at: group.created_at,
       updated_at: group.updated_at,
       members: membersByGroup.get(group.id) ?? [],
