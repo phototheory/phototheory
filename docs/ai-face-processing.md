@@ -50,7 +50,11 @@ Configure these server-only environment variables in the deployment environment:
 - \`FACE_EMBEDDING_MODEL_NAME\`: explicit, commercially approved model identifier stored with embeddings. Required.
 - \`FACE_EMBEDDING_MODEL_VERSION\`: explicit model version stored with embeddings. Required.
 
-The worker intentionally has no default model. Select and license-review the provider and model before configuring these values. The dashboard checks server-side readiness without exposing secrets, and the job-creation API returns HTTP 503 until the worker secret, HTTPS provider URL, provider token, model name and model version are all configured. This prevents jobs from accumulating in a queue that cannot be processed.
+The repository now includes a self-hosted provider in `services/face-embedding-provider`. Its default recognition model is AuraFace-v1 glintr100 (512D, Apache-2.0 model license) and its face alignment detector is YuNet (MIT model license). The container accepts only the already-selected face crop, aligns one detected face, returns a normalized 512D embedding, and does not persist images or embeddings. Model files are downloaded separately with SHA-256 verification and are never committed to Git. Read the provider README before deploying it.
+
+The AuraFace model card describes commercial-use intent and notes that demographic coverage can vary. YuNet's model files are published under MIT, but its training-data provenance has been questioned upstream. Obtain legal review of model and training-data terms, applicable biometric/privacy law, and commercial use before enabling client processing. Test false-match and false-non-match rates using consented photographs representative of the intended customer population.
+
+The dashboard checks server-side readiness without exposing secrets, and the job-creation API returns HTTP 503 until the worker secret, HTTPS provider URL, provider token, model name and model version are all configured. This prevents jobs from accumulating in a queue that cannot be processed.
 
 Never expose these values through \`NEXT_PUBLIC_*\` variables or client-side code.
 
