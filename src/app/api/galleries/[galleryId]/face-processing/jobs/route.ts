@@ -217,7 +217,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
       members: membersByGroup.get(group.id) ?? [],
     }));
 
-    return respond({ success: true, providerConfigured: await isFaceEmbeddingProviderHealthy(), jobs: safeJobs, groups: safeGroups });
+    return respond({ success: true, providerReady: await isFaceEmbeddingProviderHealthy(), jobs: safeJobs, groups: safeGroups });
   } catch (error) {
     console.error("Face job GET failed:", error);
     return respond({ success: false, error: "An unexpected server error occurred." }, 500);
