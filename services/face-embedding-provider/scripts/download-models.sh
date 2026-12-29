@@ -40,4 +40,12 @@ download \
   "$MODEL_DIR/face_detection_yunet_2023mar.onnx" \
   "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 
-echo "Both model files passed SHA-256 verification."
+curl --fail --location --retry 3 --retry-all-errors \
+  --output "$MODEL_DIR/AuraFace-LICENSE.md" \
+  "https://huggingface.co/fal/AuraFace-v1/resolve/94ee6ceb788a98a88807db884ae1f00d7e070d23/LICENSE.md"
+
+curl --fail --location --retry 3 --retry-all-errors \
+  --output "$MODEL_DIR/YuNet-LICENSE" \
+  "https://raw.githubusercontent.com/opencv/opencv_zoo/main/models/face_detection_yunet/LICENSE"
+
+echo "Both model files passed SHA-256 verification. License files were downloaded beside the models."
