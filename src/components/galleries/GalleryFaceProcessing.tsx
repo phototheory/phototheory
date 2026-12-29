@@ -17,6 +17,7 @@ type Job = {
 };
 type GroupMember = {
   id: string;
+  embeddingId: string;
   photoId: string;
   fileName: string;
   qualityScore: number | null;
@@ -62,6 +63,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [retryingJob, setRetryingJob] = useState<string | null>(null);
   const [reviewingGroup, setReviewingGroup] = useState<string | null>(null);
+  const [removingFace, setRemovingFace] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [photoError, setPhotoError] = useState("");
@@ -254,6 +256,29 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
       setError(err instanceof Error ? err.message : "Unable to retry this face-processing job.");
     } finally {
       setRetryingJob(null);
+    }
+  }
+
+  async function removeSelectedFace(embeddingId: string) {
+    if (!window.confirm("Remove this selected face and delete its biometric embedding? This cannot be undone.")) return;
+    setRemovingFace(embeddingId);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(
+        `/api/galleries/${galleryId}/face-processing/faces/${embeddingId}`,
+        { method: "DELETE" }
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Unable to remove the selected face.");
+      }
+      setNotice(data.message || "Selected face removed.");
+      await loadWorkspace();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to remove the selected face.");
+    } finally {
+      setRemovingFace(null);
     }
   }
 
@@ -509,6 +534,15 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                             <p className="mt-1 truncate text-[10px] text-[#77766f]" title={member.fileName}>
                               {member.fileName}
                             </p>
+                            <button
+                              type="button"
+                              onClick={() => void removeSelectedFace(member.embeddingId)}
+                              disabled={removingFace !== null}
+                              className="mt-1 text-[10px] font-medium text-red-700 underline underline-offset-2 disabled:opacity-50"
+                              aria-label={`Remove selected face from ${member.fileName}`}
+                            >
+                              {removingFace === member.embeddingId ? "Removing..." : "Remove face"}
+                            </button>
                           </div>
                         ))}
                       </div>
