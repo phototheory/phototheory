@@ -58,3 +58,46 @@ export function isValidGalleryPhotoStorageKey(
     && !filename.includes("..")
     && !/[\u0000-\u001F\u007F]/.test(filename);
 }
+
+/** Convert source dimensions to the orientation used by Sharp's rotate() step. */
+export function getOrientedImageDimensions(
+  width: number | undefined,
+  height: number | undefined,
+  orientation: number | undefined
+): { width: number; height: number } | null {
+  if (
+    !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || (width ?? 0) < 1 || (height ?? 0) < 1
+    || (orientation !== undefined && (!Number.isInteger(orientation) || orientation < 1 || orientation > 8))
+  ) {
+    return null;
+  }
+
+  const sourceWidth = width as number;
+  const sourceHeight = height as number;
+  return orientation !== undefined && [5, 6, 7, 8].includes(orientation)
+    ? { width: sourceHeight, height: sourceWidth }
+    : { width: sourceWidth, height: sourceHeight };
+}
+
+/** Convert a normalized face rectangle into safe pixel crop bounds. */
+export function getFaceRegionPixelBounds(
+  region: unknown,
+  imageWidth: number,
+  imageHeight: number
+): { left: number; top: number; width: number; height: number } | null {
+  if (
+    !isValidFaceRegion(region)
+    || !Number.isSafeInteger(imageWidth) || !Number.isSafeInteger(imageHeight)
+    || imageWidth < 1 || imageHeight < 1
+  ) {
+    return null;
+  }
+
+  const left = Math.max(0, Math.min(imageWidth - 1, Math.floor(region.x * imageWidth)));
+  const top = Math.max(0, Math.min(imageHeight - 1, Math.floor(region.y * imageHeight)));
+  const right = Math.max(left + 1, Math.min(imageWidth, Math.ceil((region.x + region.width) * imageWidth)));
+  const bottom = Math.max(top + 1, Math.min(imageHeight, Math.ceil((region.y + region.height) * imageHeight)));
+
+  return { left, top, width: right - left, height: bottom - top };
+}
