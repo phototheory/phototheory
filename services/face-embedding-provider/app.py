@@ -200,14 +200,23 @@ def _create_embedding(aligned_bgr: np.ndarray, current: Runtime) -> list[float]:
 
 
 @app.get("/health")
-def health() -> dict[str, Any]:
-    return {
-        "status": "ok" if runtime is not None else "starting",
-        "provider": "phototheory-self-hosted",
-        "embedding_dimensions": EMBEDDING_DIMENSIONS,
-        "model": runtime.model_name if runtime else None,
-        "model_version": runtime.model_version if runtime else None,
-    }
+def health() -> JSONResponse:
+    if runtime is None:
+        return JSONResponse(
+            {"status": "starting"},
+            status_code=503,
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+    return JSONResponse(
+        {
+            "status": "ok",
+            "provider": "phototheory-self-hosted",
+            "embedding_dimensions": EMBEDDING_DIMENSIONS,
+            "model": runtime.model_name,
+            "model_version": runtime.model_version,
+        },
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
 
 
 @app.post("/v1/face/embed")
