@@ -1,4 +1,4 @@
-import { isValidFaceEmbedding } from "./validation";
+import { isValidFaceEmbedding } from "./validation.ts";
 
 export type FaceEmbeddingProviderResult = {
   embedding: number[];
