@@ -70,16 +70,6 @@ async function authorize(galleryId: string, allowArchived: boolean) {
   return { gallery };
 }
 
-function safeFileName(value: string, extension: string) {
-  const cleaned = value
-    .replace(/[\\/]/g, "_")
-    .replace(/[\u0000-\u001F\u007F]/g, "")
-    .replace(/[^\p{L}\p{N}._ -]/gu, "_")
-    .trim();
-  const baseName = (cleaned.replace(/\.[^.]*$/, "") || "consent-evidence").slice(0, 170);
-  return `${baseName}.${extension}`;
-}
-
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { galleryId, subjectRef } = await context.params;
@@ -172,7 +162,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return jsonResponse({ success: false, error: "Unable to store the private consent evidence." }, 500);
     }
 
-    const fileName = safeFileName(file.name, extension);
+    const fileName = `consent-evidence.${extension}`;
     const { data: updated, error: updateError } = await admin
       .from("face_search_consents")
       .update({
