@@ -42,7 +42,7 @@ download \
 
 curl --fail --location --retry 3 --retry-all-errors \
   --output "$MODEL_DIR/AuraFace-LICENSE.md" \
-  "https://huggingface.co/fal/AuraFace-v1/resolve/94ee6ceb788a98a88807db884ae1f00d7e070d23/LICENSE.md"
+  "https://huggingface.co/fal/AuraFace-v1/resolve/main/LICENSE.md"
 
 curl --fail --location --retry 3 --retry-all-errors \
   --output "$MODEL_DIR/YuNet-LICENSE" \
