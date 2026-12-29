@@ -101,7 +101,7 @@ class ProviderUnitTests(unittest.TestCase):
             "image_base64": base64.b64encode(b"fake-image").decode("ascii"),
             "mime_type": "image/jpeg",
             "face_region": {"x": 0, "y": 0, "width": 1, "height": 1},
-            "model": "auraface-glintr100-94ee6ce",
+            "model": "auraface-glintr100-94ee6ce-yunet-664c75e-align-v1",
             "embedding_dimensions": 512,
         }
         body = json.dumps(payload).encode("utf-8")
@@ -124,12 +124,12 @@ class ProviderUnitTests(unittest.TestCase):
 
         request = Request(scope, receive)
         previous_runtime = app.runtime
-        app.runtime = SimpleNamespace(model_name="auraface-glintr100", model_version="94ee6ce")
+        app.runtime = SimpleNamespace(model_name="auraface-glintr100", model_version="94ee6ce-yunet-664c75e-align-v1")
         try:
             with patch.dict(os.environ, {
                 "FACE_PROVIDER_API_TOKEN": "test-token",
                 "FACE_EMBEDDING_MODEL_NAME": "auraface-glintr100",
-                "FACE_EMBEDDING_MODEL_VERSION": "94ee6ce",
+                "FACE_EMBEDDING_MODEL_VERSION": "94ee6ce-yunet-664c75e-align-v1",
             }):
                 with patch.object(app, "_decode_image", return_value=np.zeros((112, 112, 3), dtype=np.uint8)):
                     with patch.object(app, "_align_face", return_value=(np.zeros((112, 112, 3), dtype=np.uint8), 0.98)):
