@@ -476,7 +476,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
           <div className="rounded-xl border border-[#eeeae3] p-4">
             <h3 className="text-sm font-semibold text-[#34342f]">Face groups</h3>
             {groups.length === 0 ? (
-              <p className="mt-3 text-sm text-[#77766f]">No reviewed face groups yet.</p>
+              <p className="mt-3 text-sm text-[#77766f]">No face groups yet.</p>
             ) : (
               <ul className="mt-3 space-y-3">
                 {groups.map((group) => (
