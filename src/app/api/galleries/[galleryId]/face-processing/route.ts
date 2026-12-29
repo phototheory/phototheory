@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupActiveStudioMembership } from "@/lib/auth/studio-membership";
 import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import { isValidFaceRegion } from "@/lib/face-search/validation";
+import { isFaceProcessingConfigured } from "@/lib/face-search/provider";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -142,6 +143,16 @@ export async function POST(
             "Provide a valid consent ID, photo ID, and normalized face region.",
         },
         400
+      );
+    }
+
+    if (!isFaceProcessingConfigured()) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "AI face processing is not enabled yet. The server provider, model and worker settings must be configured first.",
+        },
+        503
       );
     }
 
