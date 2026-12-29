@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseFaceEmbeddingProviderResponse } from "../src/lib/face-search/provider.ts";
+import { getFaceEmbeddingProviderConfig, isFaceProcessingConfigured, parseFaceEmbeddingProviderResponse } from "../src/lib/face-search/provider.ts";
 
 const validEmbedding = Array.from({ length: 512 }, (_, index) => index === 0 ? 0.125 : 0);
 
@@ -41,4 +41,39 @@ test("rejects invalid quality scores rather than silently clamping them", () => 
       /quality_score/
     );
   }
+});
+
+const completeEnvironment = {
+  FACE_PROCESSING_WORKER_SECRET: "worker-secret",
+  FACE_EMBEDDING_PROVIDER_URL: "https://embeddings.example.com/v1/face",
+  FACE_EMBEDDING_PROVIDER_TOKEN: "provider-token",
+  FACE_EMBEDDING_MODEL_NAME: "commercial-face-model",
+  FACE_EMBEDDING_MODEL_VERSION: "1.0.0",
+};
+
+test("keeps face processing disabled until every server setting is present", () => {
+  assert.equal(isFaceProcessingConfigured({}), false);
+  assert.equal(isFaceProcessingConfigured({
+    ...completeEnvironment,
+    FACE_EMBEDDING_MODEL_VERSION: "",
+  }), false);
+  assert.equal(isFaceProcessingConfigured(completeEnvironment), true);
+});
+
+test("rejects insecure or credential-bearing provider URLs", () => {
+  assert.equal(isFaceProcessingConfigured({
+    ...completeEnvironment,
+    FACE_EMBEDDING_PROVIDER_URL: "http://embeddings.example.com/v1/face",
+  }), false);
+  assert.equal(isFaceProcessingConfigured({
+    ...completeEnvironment,
+    FACE_EMBEDDING_PROVIDER_URL: "https://user:password@embeddings.example.com/v1/face",
+  }), false);
+});
+
+test("returns provider secrets only from the server configuration helper", () => {
+  const config = getFaceEmbeddingProviderConfig(completeEnvironment);
+  assert.equal(config?.endpoint, completeEnvironment.FACE_EMBEDDING_PROVIDER_URL);
+  assert.equal(config?.modelName, "commercial-face-model");
+  assert.equal(config?.workerSecret, "worker-secret");
 });
