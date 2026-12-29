@@ -25,15 +25,16 @@ The application expects these Supabase functions to exist:
 - \`save_face_embedding_for_job\`
 - \`withdraw_face_search_consent\`
 - \`retry_face_embedding_job\` (provided in migration 006)
+- \`set_face_group_review_status\` (provided in migration 007)
 - \`assign_face_embedding_to_group\` (provided in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`)
 
-The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`. Migration \`202612280003_harden_face_withdrawal_concurrency.sql\` serializes grouping and withdrawal on the consent row and cancels queued and processing jobs. Migration \`202612280004_limit_claims_to_supported_face_jobs.sql\` limits the current claim RPC to \`generate_embeddings\`, the only job type implemented by this worker. Migration \`202612290002_add_safe_face_job_retry.sql\` adds a consent-locked manual retry function with a limit of three manual retries per failed job.
+The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`. Migration \`202612280003_harden_face_withdrawal_concurrency.sql\` serializes grouping and withdrawal on the consent row and cancels queued and processing jobs. Migration \`202612280004_limit_claims_to_supported_face_jobs.sql\` limits the current claim RPC to \`generate_embeddings\`, the only job type implemented by this worker. Migration \`202612290002_add_safe_face_job_retry.sql\` adds a consent-locked manual retry function with a limit of three manual retries per failed job. Migration \`202612290003_add_face_group_review_state.sql\` adds explicit photographer review state and a consent-serialized review RPC.
 
 Migration `202612290001_add_face_consent_evidence.sql` adds private evidence metadata and constraints to consent records. Apply it after migrations 001 through 004. It requires the `private-documents` storage bucket to exist.
 
 These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these feature migrations cannot initialize an empty Supabase project.
 
-For the existing development project, if migrations 001 through 004 have already been applied, apply migrations 005 and 006 next, in timestamp order. Verify the new consent evidence columns and constraint, and the retry function's service-role-only execute grant. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 006 in timestamp order.
+For the existing development project, if migrations 001 through 004 have already been applied, apply migrations 005, 006, and 007 next, in timestamp order. Verify the consent evidence columns and constraint, the retry function's service-role-only execute grant, and the face-group review columns and RPC permissions. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 007 in timestamp order.
 
 ## Worker environment
 
@@ -100,7 +101,7 @@ The current claim RPC only claims \`generate_embeddings\` jobs. Other job types,
 - Face processing jobs require a consent ID and a manually selected region.
 - Consent status and expiry are checked before provider invocation and again by the database save/group functions.
 - Withdrawal invokes the database cleanup RPC, which cancels queued and processing jobs and removes embeddings linked to that consent. The worker rechecks consent before retrying. An already in-flight provider request cannot be remotely recalled, but its database save/group operations are rejected after withdrawal commits.
-- The grouping RPC compares only embeddings belonging to the exact same consent record, with active, unexpired consent and the same model name/version. Face groups are structurally linked to that consent record.
+- The grouping RPC compares only embeddings belonging to the exact same consent record, with active, unexpired consent and the same model name/version. Face groups are structurally linked to that consent record. New groups begin in `needs_review`; an authorized photographer can mark a group reviewed or return it to review. The review RPC locks the same consent row as withdrawal, and groups with expired or withdrawn consent are not returned by the dashboard API.
 - Grouping is similarity-based and can make mistakes. Photographer review is required before exposing groups to clients.
 
 ## Operational limitations before production
@@ -108,7 +109,7 @@ The current claim RPC only claims \`generate_embeddings\` jobs. Other job types,
 1. Apply and verify the grouping migration in Supabase.
 2. Configure a commercially licensed 512-dimensional provider and test its exact response contract.
 3. Configure the worker secret and a trusted scheduler.
-4. Apply the core-RPC migration and verify all four function definitions and service-role-only execute grants.
+4. Apply the core-RPC, retry, and group-review migrations. Verify their function definitions and service-role-only execute grants.
 5. Run TypeScript, unit, integration and concurrency tests against a non-production Supabase project.
 6. Test withdrawal while a provider request is running, expiry, retry idempotency, duplicate selections, cross-studio access and storage deletion.
 7. Confirm provider-side deletion/retention and legal consent requirements for each jurisdiction.
