@@ -56,7 +56,7 @@ Never expose these values through \`NEXT_PUBLIC_*\` variables or client-side cod
 
 ## Embedding provider contract
 
-The provider URL must accept an authenticated JSON POST:
+The provider URL must accept an authenticated JSON POST. The worker sends the manually selected, server-side crop as a base64 JPEG; it does not send the original full photograph. Because the crop itself is the selected face region, the provider request uses normalized coordinates `{ "x": 0, "y": 0, "width": 1, "height": 1 }`:
 
 \`\`\`json
 {
@@ -77,7 +77,7 @@ The worker applies the photographer-selected normalized rectangle to the oriente
 
 \`\`\`json
 {
-  "embedding": [0.01, -0.02],
+  "embedding": ["<exactly 512 finite numeric values>"],
   "quality_score": 0.94
 }
 \`\`\`
