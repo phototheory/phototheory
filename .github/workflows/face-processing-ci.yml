@@ -41,3 +41,32 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+  provider-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install provider dependencies
+        working-directory: services/face-embedding-provider
+        run: python -m pip install -r requirements.txt
+      - name: Provider unit tests
+        working-directory: services/face-embedding-provider
+        run: python -m unittest discover -s tests -v
+      - name: Provider syntax check
+        working-directory: services/face-embedding-provider
+        run: python -m py_compile app.py tests/test_provider.py
+
+  provider-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build provider container
+        run: docker build -t phototheory-face-provider:ci services/face-embedding-provider
+
