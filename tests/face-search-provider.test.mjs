@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getFaceEmbeddingProviderConfig, isFaceProcessingConfigured, parseFaceEmbeddingProviderResponse } from "../src/lib/face-search/provider.ts";
+import { getFaceEmbeddingProviderConfig, isFaceEmbeddingProviderHealthy, isFaceProcessingConfigured, parseFaceEmbeddingProviderResponse } from "../src/lib/face-search/provider.ts";
 
 const validEmbedding = Array.from({ length: 512 }, (_, index) => index === 0 ? 0.125 : 0);
 
@@ -76,4 +76,33 @@ test("returns provider secrets only from the server configuration helper", () =>
   assert.equal(config?.endpoint, completeEnvironment.FACE_EMBEDDING_PROVIDER_URL);
   assert.equal(config?.modelName, "commercial-face-model");
   assert.equal(config?.workerSecret, "worker-secret");
+});
+
+test("provider health check requests only the HTTPS health endpoint", async () => {
+  let requestedUrl = "";
+  const healthy = await isFaceEmbeddingProviderHealthy(completeEnvironment, async (url) => {
+    requestedUrl = String(url);
+    return new Response("", { status: 200 });
+  });
+
+  assert.equal(healthy, true);
+  assert.equal(requestedUrl, "https://embeddings.example.com/health");
+});
+
+test("provider health check fails closed for non-OK and unreachable services", async () => {
+  const unavailable = await isFaceEmbeddingProviderHealthy(
+    completeEnvironment,
+    async () => new Response("", { status: 503 })
+  );
+  const unreachable = await isFaceEmbeddingProviderHealthy(
+    completeEnvironment,
+    async () => { throw new Error("network unavailable"); }
+  );
+  const missingConfiguration = await isFaceEmbeddingProviderHealthy({}, async () => {
+    throw new Error("fetch must not be called without config");
+  });
+
+  assert.equal(unavailable, false);
+  assert.equal(unreachable, false);
+  assert.equal(missingConfiguration, false);
 });
