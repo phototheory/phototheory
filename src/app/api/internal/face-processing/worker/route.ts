@@ -3,10 +3,9 @@ import { timingSafeEqual } from "node:crypto";
 import sharp from "sharp";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isValidFaceEmbedding, isValidFaceRegion, isValidGalleryPhotoStorageKey, type FaceRegion } from "@/lib/face-search/validation";
 
 export const maxDuration = 60;
-
-type FaceRegion = { x: number; y: number; width: number; height: number };
 
 type FaceJob = {
   id: string;
@@ -47,19 +46,6 @@ function isFaceJob(value: unknown): value is FaceJob {
     && typeof job.max_attempts === "number";
 }
 
-function isFaceRegion(value: unknown): value is FaceRegion {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const region = value as Record<string, unknown>;
-  return ["x", "y", "width", "height"].every((key) =>
-    typeof region[key] === "number" && Number.isFinite(region[key])
-  ) && (region.x as number) >= 0
-    && (region.y as number) >= 0
-    && (region.width as number) > 0
-    && (region.height as number) > 0
-    && (region.x as number) + (region.width as number) <= 1
-    && (region.y as number) + (region.height as number) <= 1;
-}
-
 function sameFaceRegion(left: unknown, right: unknown) {
   if (!left || typeof left !== "object" || Array.isArray(left)
     || !right || typeof right !== "object" || Array.isArray(right)) return false;
@@ -70,13 +56,6 @@ function sameFaceRegion(left: unknown, right: unknown) {
     && typeof b[key] === "number"
     && Math.abs((a[key] as number) - (b[key] as number)) < 0.000001
   );
-}
-
-function validEmbedding(value: unknown): value is number[] {
-  return Array.isArray(value)
-    && value.length === 512
-    && value.every((item) => typeof item === "number" && Number.isFinite(item))
-    && value.some((item) => item !== 0);
 }
 
 async function readResponseTextLimited(response: Response, maxBytes: number): Promise<string> {
@@ -202,6 +181,9 @@ export async function POST(request: NextRequest) {
     if (photoError || !photo || photo.processing_status !== "ready" || !photo.storage_key) {
       throw new Error("The source photo is unavailable or not ready.");
     }
+    if (!isValidGalleryPhotoStorageKey(photo.storage_key, activeJob.studio_id, activeJob.gallery_id)) {
+      throw new Error("The source photo storage path is outside the selected gallery.");
+    }
 
     const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
     if (!photo.mime_type || !allowedTypes.has(photo.mime_type)) {
@@ -217,14 +199,30 @@ export async function POST(request: NextRequest) {
     }
 
     const faceRegion = activeJob.input_metadata?.face_region;
-    if (!isFaceRegion(faceRegion)) {
+    if (!isValidFaceRegion(faceRegion)) {
       throw new Error("The job does not contain a manually selected face region.");
     }
 
     // Crop the selected region on our server before sending anything to the provider.
     // The provider never receives pixels outside the photographer-approved rectangle.
     const sourceBuffer = Buffer.from(await imageBlob.arrayBuffer());
-    const { data: orientedImage, info: orientedInfo } = await sharp(sourceBuffer)
+    const sourceImage = sharp(sourceBuffer, {
+      limitInputPixels: 40_000_000,
+      failOn: "error",
+    });
+    const sourceMetadata = await sourceImage.metadata();
+    const expectedFormat = photo.mime_type === "image/jpeg"
+      ? "jpeg"
+      : photo.mime_type === "image/png"
+        ? "png"
+        : "webp";
+    if (sourceMetadata.format !== expectedFormat) {
+      throw new Error("The source photo content does not match its recorded image type.");
+    }
+    const { data: orientedImage, info: orientedInfo } = await sharp(sourceBuffer, {
+      limitInputPixels: 40_000_000,
+      failOn: "error",
+    })
       .rotate()
       .toBuffer({ resolveWithObject: true });
 
@@ -294,7 +292,7 @@ export async function POST(request: NextRequest) {
       throw new Error("Face provider returned an invalid response.");
     }
     const result = providerData as Record<string, unknown>;
-    if (!validEmbedding(result.embedding)) throw new Error("Face provider must return exactly 512 finite embedding values.");
+    if (!isValidFaceEmbedding(result.embedding)) throw new Error("Face provider must return exactly 512 finite embedding values.");
 
     const quality = typeof result.quality_score === "number" && Number.isFinite(result.quality_score)
       ? Math.max(0, Math.min(1, result.quality_score))
