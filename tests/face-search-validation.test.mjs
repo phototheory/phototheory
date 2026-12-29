@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  getFaceRegionPixelBounds,
+  getOrientedImageDimensions,
   isValidFaceEmbedding,
   isValidFaceRegion,
   isValidGalleryPhotoStorageKey,
@@ -44,4 +46,25 @@ test("accepts only flat photo keys inside the exact gallery prefix", () => {
   assert.equal(isValidGalleryPhotoStorageKey(`${studioId}/${galleryId}/photo\\\\private.webp`, studioId, galleryId), false);
   assert.equal(isValidGalleryPhotoStorageKey("", studioId, galleryId), false);
   assert.equal(isValidGalleryPhotoStorageKey(null, studioId, galleryId), false);
+});
+
+test("maps EXIF orientations to the dimensions used by normalized face selections", () => {
+  assert.deepEqual(getOrientedImageDimensions(4000, 3000, 1), { width: 4000, height: 3000 });
+  assert.deepEqual(getOrientedImageDimensions(4000, 3000, 6), { width: 3000, height: 4000 });
+  assert.deepEqual(getOrientedImageDimensions(4000, 3000, 8), { width: 3000, height: 4000 });
+  assert.equal(getOrientedImageDimensions(0, 3000, 1), null);
+  assert.equal(getOrientedImageDimensions(4000, 3000, 9), null);
+});
+
+test("converts normalized face rectangles to bounded integer crop coordinates", () => {
+  assert.deepEqual(
+    getFaceRegionPixelBounds({ x: 0.25, y: 0.5, width: 0.5, height: 0.25 }, 400, 200),
+    { left: 100, top: 100, width: 200, height: 50 }
+  );
+  assert.deepEqual(
+    getFaceRegionPixelBounds({ x: 0, y: 0, width: 1, height: 1 }, 400, 200),
+    { left: 0, top: 0, width: 400, height: 200 }
+  );
+  assert.equal(getFaceRegionPixelBounds({ x: 1, y: 0, width: 0, height: 1 }, 400, 200), null);
+  assert.equal(getFaceRegionPixelBounds({ x: 0, y: 0, width: 1, height: 1 }, 0, 200), null);
 });
