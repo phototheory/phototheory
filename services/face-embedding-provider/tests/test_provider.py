@@ -126,7 +126,11 @@ class ProviderUnitTests(unittest.TestCase):
         previous_runtime = app.runtime
         app.runtime = SimpleNamespace(model_name="auraface-glintr100", model_version="94ee6ce")
         try:
-            with patch.dict(os.environ, {"FACE_PROVIDER_API_TOKEN": "test-token"}):
+            with patch.dict(os.environ, {
+                "FACE_PROVIDER_API_TOKEN": "test-token",
+                "FACE_EMBEDDING_MODEL_NAME": "auraface-glintr100",
+                "FACE_EMBEDDING_MODEL_VERSION": "94ee6ce",
+            }):
                 with patch.object(app, "_decode_image", return_value=np.zeros((112, 112, 3), dtype=np.uint8)):
                     with patch.object(app, "_align_face", return_value=(np.zeros((112, 112, 3), dtype=np.uint8), 0.98)):
                         with patch.object(app, "_create_embedding", return_value=[0.01] * 512):
