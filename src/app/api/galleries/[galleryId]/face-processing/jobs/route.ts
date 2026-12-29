@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupActiveStudioMembership } from "@/lib/auth/studio-membership";
+import { isValidGalleryPhotoStorageKey } from "@/lib/face-search/validation";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROLES = ["owner", "admin", "photographer"] as const;
@@ -12,21 +13,6 @@ function respond(body: Record<string, unknown>, status = 200) {
     status,
     headers: { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache" },
   });
-}
-
-function isValidPhotoStorageKey(key: unknown, studioId: string, galleryId: string): key is string {
-  if (typeof key !== "string" || key.length > 512) return false;
-  const prefix = `${studioId}/${galleryId}/`;
-  if (!key.startsWith(prefix)) return false;
-  const filename = key.slice(prefix.length);
-  return filename.length > 0
-    && filename.length <= 255
-    && filename !== "."
-    && filename !== ".."
-    && !filename.includes("/")
-    && !filename.includes("\\")
-    && !filename.includes("..")
-    && !/[\u0000-\u001F\u007F]/.test(filename);
 }
 
 export async function GET(request: NextRequest, context: { params: Promise<{ galleryId: string }> }) {
@@ -172,7 +158,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ gal
           const useThumbnail = !!photo.thumbnail_key;
           const key = useThumbnail ? photo.thumbnail_key : photo.preview_key;
           const bucket = useThumbnail ? "photo-thumbnails" : "photo-previews";
-          if (!key || !isValidPhotoStorageKey(key, gallery.studio_id, gallery.id)) {
+          if (!key || !isValidGalleryPhotoStorageKey(key, gallery.studio_id, gallery.id)) {
             signedUrlByPhotoId.set(photo.id, null);
             return;
           }
