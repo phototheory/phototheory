@@ -57,6 +57,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   const [photoPage, setPhotoPage] = useState(0);
   const [hasMorePhotos, setHasMorePhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [retryingJob, setRetryingJob] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [photoError, setPhotoError] = useState("");
   const [notice, setNotice] = useState("");
@@ -229,6 +230,28 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     }
   }
 
+  async function retryJob(jobId: string) {
+    setRetryingJob(jobId);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(
+        `/api/galleries/${galleryId}/face-processing/jobs/${jobId}/retry`,
+        { method: "POST" }
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Unable to retry this face-processing job.");
+      }
+      setNotice(data.message || "Face-processing job queued for another attempt.");
+      await loadWorkspace();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to retry this face-processing job.");
+    } finally {
+      setRetryingJob(null);
+    }
+  }
+
   const activeConsents = consents.filter(validConsent);
 
   return (
@@ -378,6 +401,16 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                       Job {job.id.slice(0, 8)} · attempt {job.attempts}/{job.max_attempts}
                     </p>
                     {job.error_message && <p className="mt-1 text-xs text-red-700">{job.error_message}</p>}
+                    {job.status === "failed" && (
+                      <button
+                        type="button"
+                        onClick={() => void retryJob(job.id)}
+                        disabled={retryingJob !== null}
+                        className="mt-2 rounded-md border border-[#b9a486] px-2.5 py-1.5 text-xs font-medium text-[#34483b] disabled:opacity-50"
+                      >
+                        {retryingJob === job.id ? "Queueing..." : "Retry job"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
