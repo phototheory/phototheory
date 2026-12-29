@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupActiveStudioMembership } from "@/lib/auth/studio-membership";
 import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
+import { isValidFaceRegion } from "@/lib/face-search/validation";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -12,13 +13,6 @@ const FACE_PROCESSING_ROLES = ["owner", "admin", "photographer"] as const;
 
 type RouteContext = {
   params: Promise<{ galleryId: string }>;
-};
-
-type FaceRegion = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 };
 
 function jsonResponse(
@@ -32,47 +26,6 @@ function jsonResponse(
       Pragma: "no-cache",
     },
   });
-}
-
-function isValidFaceRegion(value: unknown): value is FaceRegion {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value)
-  ) {
-    return false;
-  }
-
-  const region = value as Record<string, unknown>;
-  const keys = Object.keys(region).sort();
-
-  if (keys.length !== 4 || keys.join(",") !== "height,width,x,y") {
-    return false;
-  }
-
-  const { x, y, width, height } = region;
-
-  if (
-    typeof x !== "number" ||
-    typeof y !== "number" ||
-    typeof width !== "number" ||
-    typeof height !== "number" ||
-    !Number.isFinite(x) ||
-    !Number.isFinite(y) ||
-    !Number.isFinite(width) ||
-    !Number.isFinite(height)
-  ) {
-    return false;
-  }
-
-  return (
-    x >= 0 &&
-    y >= 0 &&
-    width > 0 &&
-    height > 0 &&
-    x + width <= 1 &&
-    y + height <= 1
-  );
 }
 
 export async function POST(
