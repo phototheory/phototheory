@@ -24,15 +24,16 @@ The application expects these Supabase functions to exist:
 - \`claim_face_search_job\`
 - \`save_face_embedding_for_job\`
 - \`withdraw_face_search_consent\`
+- \`retry_face_embedding_job\` (provided in migration 006)
 - \`assign_face_embedding_to_group\` (provided in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`)
 
-The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`. Migration \`202612280003_harden_face_withdrawal_concurrency.sql\` serializes grouping and withdrawal on the consent row and cancels queued and processing jobs. Migration \`202612280004_limit_claims_to_supported_face_jobs.sql\` limits the current claim RPC to \`generate_embeddings\`, the only job type implemented by this worker.
+The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`. Migration \`202612280003_harden_face_withdrawal_concurrency.sql\` serializes grouping and withdrawal on the consent row and cancels queued and processing jobs. Migration \`202612280004_limit_claims_to_supported_face_jobs.sql\` limits the current claim RPC to \`generate_embeddings\`, the only job type implemented by this worker. Migration \`202612290002_add_safe_face_job_retry.sql\` adds a consent-locked manual retry function with a limit of three manual retries per failed job.
 
 Migration `202612290001_add_face_consent_evidence.sql` adds private evidence metadata and constraints to consent records. Apply it after migrations 001 through 004. It requires the `private-documents` storage bucket to exist.
 
 These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these feature migrations cannot initialize an empty Supabase project.
 
-For the existing development project, if migrations 001 through 004 have already been applied, apply migration 005 next. Verify the new consent evidence columns and constraint afterward. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 005 in timestamp order.
+For the existing development project, if migrations 001 through 004 have already been applied, apply migration 005 next. Verify the new consent evidence columns and constraint afterward. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 006 in timestamp order.
 
 ## Worker environment
 
@@ -62,7 +63,7 @@ The provider URL must accept an authenticated JSON POST:
     "width": 0.2,
     "height": 0.25
   },
-  "model": "insightface-buffalo_l",
+  "model": "<approved-model>-<version>",
   "embedding_dimensions": 512
 }
 \`\`\`
