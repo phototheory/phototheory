@@ -61,6 +61,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [retryingJob, setRetryingJob] = useState<string | null>(null);
   const [reviewingGroup, setReviewingGroup] = useState<string | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [photoError, setPhotoError] = useState("");
   const [notice, setNotice] = useState("");
@@ -487,7 +488,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                     </div>
                     {group.members?.length ? (
                       <div className="mt-3 grid grid-cols-4 gap-2">
-                        {group.members.slice(0, 8).map((member) => (
+                        {group.members.slice(0, expandedGroups[group.id] ? group.members.length : 8).map((member) => (
                           <div key={member.id} className="min-w-0">
                             <div className="aspect-square overflow-hidden rounded-lg bg-white">
                               {member.thumbnailUrl ? (
@@ -513,9 +514,18 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                       <p className="mt-2 text-xs text-[#99958c]">No photo previews are available for this group.</p>
                     )}
                     {group.members && group.members.length > 8 && (
-                      <p className="mt-2 text-xs text-[#77766f]">
-                        Showing 8 of {group.members.length} selected photos.
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedGroups((current) => ({
+                          ...current,
+                          [group.id]: !current[group.id],
+                        }))}
+                        className="mt-2 text-xs font-medium text-[#34483b] underline underline-offset-2"
+                      >
+                        {expandedGroups[group.id]
+                          ? "Show fewer photos"
+                          : `Show all ${group.members.length} selected photos`}
+                      </button>
                     )}
                   </li>
                 ))}
