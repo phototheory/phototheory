@@ -36,3 +36,51 @@ export function parseFaceEmbeddingProviderResponse(
 
   return { embedding: result.embedding, qualityScore };
 }
+
+/**
+ * Return only server-side provider configuration. Never serialize this object
+ * into a browser response because it contains the provider bearer token.
+ */
+export function getFaceEmbeddingProviderConfig(
+  env: Record<string, string | undefined> = process.env
+) {
+  const workerSecret = env.FACE_PROCESSING_WORKER_SECRET?.trim();
+  const providerUrl = env.FACE_EMBEDDING_PROVIDER_URL?.trim();
+  const providerToken = env.FACE_EMBEDDING_PROVIDER_TOKEN?.trim();
+  const modelName = env.FACE_EMBEDDING_MODEL_NAME?.trim();
+  const modelVersion = env.FACE_EMBEDDING_MODEL_VERSION?.trim();
+
+  if (!workerSecret || !providerUrl || !providerToken || !modelName || !modelVersion) {
+    return null;
+  }
+
+  let endpoint: URL;
+  try {
+    endpoint = new URL(providerUrl);
+  } catch {
+    return null;
+  }
+
+  if (
+    endpoint.protocol !== "https:"
+    || !endpoint.hostname
+    || endpoint.username
+    || endpoint.password
+  ) {
+    return null;
+  }
+
+  return {
+    workerSecret,
+    endpoint: endpoint.toString(),
+    providerToken,
+    modelName,
+    modelVersion,
+  };
+}
+
+export function isFaceProcessingConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return getFaceEmbeddingProviderConfig(env) !== null;
+}
