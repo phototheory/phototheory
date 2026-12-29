@@ -22,7 +22,7 @@ function parseConsentExpiry(value: unknown): { ok: true; value: string | null } 
   if (value === undefined || value === null || value === "") return { ok: true, value: null };
   if (typeof value !== "string") return { ok: false };
 
-  const isDateOnly = /^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
   const parsed = new Date(isDateOnly ? `${value}T23:59:59.999Z` : value);
   if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) return { ok: false };
   if (isDateOnly && parsed.toISOString().slice(0, 10) !== value) return { ok: false };
