@@ -278,10 +278,13 @@ test("accepts only a complete unique photo ordering for one gallery", () => {
 
 test("validates gallery photo pages and moves back after deleting the final page", () => {
   assert.equal(parseGalleryPhotoPage(null), 0);
-  assert.equal(parseGalleryPhotoPage("2"), 2);
+  assert.equal(parseGalleryPhotoPage("0"), 0);
+  assert.equal(parseGalleryPhotoPage("1"), 1);
   assert.equal(parseGalleryPhotoPage("-1"), null);
   assert.equal(parseGalleryPhotoPage("1.5"), null);
   assert.equal(parseGalleryPhotoPage("10001"), null);
+  assert.deepEqual(galleryPhotoRange(0), { from: 0, through: 100 });
+  assert.deepEqual(galleryPhotoRange(1), { from: 100, through: 200 });
   assert.deepEqual(galleryPhotoRange(2), { from: 200, through: 300 });
   assert.equal(pageAfterPhotoDeletion(2, 201, 2), 1);
   assert.equal(pageAfterPhotoDeletion(1, 150, 1), 1);
