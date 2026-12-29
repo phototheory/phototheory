@@ -11,7 +11,7 @@
 A studio workspace for managing clients, projects, galleries, photo delivery, client proofing, and day-to-day operations without losing sight of the details.
 
 <p>
-  <a href="https://phototheory.in"><strong>Website</strong></a> ·
+  <a href="https://www.phototheory.in/"><strong>Website</strong></a> ·
   <a href="https://www.instagram.com/photo.theoryy/"><strong>Instagram</strong></a> ·
   <a href="mailto:photo.theoryy@gmail.com"><strong>Contact</strong></a>
 </p>
