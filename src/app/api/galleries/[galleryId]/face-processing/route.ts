@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { lookupActiveStudioMembership } from "@/lib/auth/studio-membership";
 import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import { isValidFaceRegion } from "@/lib/face-search/validation";
-import { isFaceProcessingConfigured } from "@/lib/face-search/provider";
+import { isFaceEmbeddingProviderHealthy } from "@/lib/face-search/provider";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -146,11 +146,11 @@ export async function POST(
       );
     }
 
-    if (!isFaceProcessingConfigured()) {
+    if (!(await isFaceEmbeddingProviderHealthy())) {
       return jsonResponse(
         {
           success: false,
-          error: "AI face processing is not enabled yet. The server provider, model and worker settings must be configured first.",
+          error: "AI face processing is not ready. Check the server provider, loaded model, and worker settings before queuing a job.",
         },
         503
       );
