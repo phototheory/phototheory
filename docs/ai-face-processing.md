@@ -33,7 +33,7 @@ Migration `202612290001_add_face_consent_evidence.sql` adds private evidence met
 
 These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these feature migrations cannot initialize an empty Supabase project.
 
-For the existing development project, if migrations 001 through 004 have already been applied, apply migration 005 next. Verify the new consent evidence columns and constraint afterward. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 006 in timestamp order.
+For the existing development project, if migrations 001 through 004 have already been applied, apply migrations 005 and 006 next, in timestamp order. Verify the new consent evidence columns and constraint, and the retry function's service-role-only execute grant. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 006 in timestamp order.
 
 ## Worker environment
 
