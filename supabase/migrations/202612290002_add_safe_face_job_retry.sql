@@ -96,7 +96,7 @@ begin
     error_code = null,
     error_message = null,
     requested_by = p_requested_by,
-    result_metadata = pg_catalog.coalesce(result_metadata, '{}'::jsonb)
+    result_metadata = coalesce(result_metadata, '{}'::jsonb)
       || pg_catalog.jsonb_build_object('manual_retry_count', v_manual_retry_count + 1),
     updated_at = pg_catalog.now()
   where id = p_job_id
