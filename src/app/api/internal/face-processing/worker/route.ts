@@ -4,7 +4,7 @@ import sharp from "sharp";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isValidFaceRegion, isValidGalleryPhotoStorageKey, type FaceRegion } from "@/lib/face-search/validation";
-import { parseFaceEmbeddingProviderResponse } from "@/lib/face-search/provider";
+import { getFaceEmbeddingProviderConfig, parseFaceEmbeddingProviderResponse } from "@/lib/face-search/provider";
 
 export const maxDuration = 60;
 
@@ -105,22 +105,11 @@ export async function POST(request: NextRequest) {
     return response({ success: false, error: "Unable to apply expired face-search consent cleanup." }, 500);
   }
 
-  const providerUrl = process.env.FACE_EMBEDDING_PROVIDER_URL;
-  const providerToken = process.env.FACE_EMBEDDING_PROVIDER_TOKEN;
-  let providerEndpoint: URL | null = null;
-  try {
-    if (providerUrl) providerEndpoint = new URL(providerUrl);
-  } catch {
-    return response({ success: false, error: "Face embedding provider URL is invalid." }, 503);
+  const providerConfig = getFaceEmbeddingProviderConfig();
+  if (!providerConfig) {
+    return response({ success: false, error: "Face worker, HTTPS provider URL, provider token, model name and model version must be configured explicitly." }, 503);
   }
-  if (providerEndpoint && providerEndpoint.protocol !== "https:") {
-    return response({ success: false, error: "Face embedding provider must use HTTPS." }, 503);
-  }
-  const modelName = process.env.FACE_EMBEDDING_MODEL_NAME?.trim();
-  const modelVersion = process.env.FACE_EMBEDDING_MODEL_VERSION?.trim();
-  if (!providerUrl || !providerToken || !modelName || !modelVersion) {
-    return response({ success: false, error: "Face embedding provider URL, token, model name and model version must be configured explicitly." }, 503);
-  }
+  const { endpoint: providerEndpoint, providerToken, modelName, modelVersion } = providerConfig;
 
   let job: FaceJob | null = null;
 
@@ -265,7 +254,7 @@ export async function POST(request: NextRequest) {
       throw new Error("Consent was withdrawn or expired before provider processing.");
     }
 
-    const providerResponse = await fetch(providerEndpoint!.toString(), {
+    const providerResponse = await fetch(providerEndpoint, {
       method: "POST",
       redirect: "error",
       headers: {
