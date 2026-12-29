@@ -56,5 +56,5 @@ export function isValidGalleryPhotoStorageKey(
     && !filename.includes("/")
     && !filename.includes("\\")
     && !filename.includes("..")
-    && !/[\\u0000-\\u001F\\u007F]/.test(filename);
+    && !/[\u0000-\u001F\u007F]/.test(filename);
 }
