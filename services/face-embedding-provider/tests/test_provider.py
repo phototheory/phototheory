@@ -63,6 +63,24 @@ class ProviderUnitTests(unittest.TestCase):
             app._create_embedding(np.zeros((112, 112, 3), dtype=np.uint8), current)
         self.assertEqual(raised.exception.status_code, 502)
 
+    def test_alignment_accepts_exactly_one_confident_face(self):
+        class SingleFaceDetector:
+            def setInputSize(self, _size):
+                pass
+
+            def detect(self, _image):
+                face = np.zeros((1, 15), dtype=np.float32)
+                face[0, 4:14] = app.ARCFACE_TEMPLATE.reshape(-1)
+                face[0, 14] = 0.99
+                return 1, face
+
+        aligned, confidence = app._align_face(
+            np.full((160, 160, 3), 127, dtype=np.uint8),
+            SingleFaceDetector(),
+        )
+        self.assertEqual(aligned.shape, (112, 112, 3))
+        self.assertAlmostEqual(confidence, 0.99, places=5)
+
     def test_alignment_rejects_multiple_faces(self):
         class MultipleFaceDetector:
             def setInputSize(self, _size):
