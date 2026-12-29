@@ -1,4 +1,6 @@
+import asyncio
 import base64
+import json
 import os
 import unittest
 from types import SimpleNamespace
@@ -7,6 +9,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 from fastapi import HTTPException
+from starlette.requests import Request
 
 import app
 
@@ -92,6 +95,72 @@ class ProviderUnitTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             app._align_face(np.zeros((160, 160, 3), dtype=np.uint8), MultipleFaceDetector())
         self.assertEqual(raised.exception.status_code, 422)
+
+    def test_embedding_endpoint_returns_worker_contract(self):
+        payload = {
+            "image_base64": base64.b64encode(b"fake-image").decode("ascii"),
+            "mime_type": "image/jpeg",
+            "face_region": {"x": 0, "y": 0, "width": 1, "height": 1},
+            "model": "auraface-glintr100-94ee6ce",
+            "embedding_dimensions": 512,
+        }
+        body = json.dumps(payload).encode("utf-8")
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "path": "/v1/face/embed",
+            "raw_path": b"/v1/face/embed",
+            "query_string": b"",
+            "headers": [(b"content-type", b"application/json")],
+            "server": ("localhost", 443),
+            "client": ("127.0.0.1", 12345),
+        }
+
+        async def receive():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        request = Request(scope, receive)
+        previous_runtime = app.runtime
+        app.runtime = SimpleNamespace(model_name="auraface-glintr100", model_version="94ee6ce")
+        try:
+            with patch.dict(os.environ, {"FACE_PROVIDER_API_TOKEN": "test-token"}):
+                with patch.object(app, "_decode_image", return_value=np.zeros((112, 112, 3), dtype=np.uint8)):
+                    with patch.object(app, "_align_face", return_value=(np.zeros((112, 112, 3), dtype=np.uint8), 0.98)):
+                        with patch.object(app, "_create_embedding", return_value=[0.01] * 512):
+                            response = asyncio.run(app.embed_face(request, "Bearer test-token"))
+            result = json.loads(response.body)
+            self.assertEqual(len(result["embedding"]), 512)
+            self.assertEqual(result["quality_score"], 0.98)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+        finally:
+            app.runtime = previous_runtime
+
+    def test_embedding_endpoint_rejects_invalid_provider_token(self):
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "path": "/v1/face/embed",
+            "raw_path": b"/v1/face/embed",
+            "query_string": b"",
+            "headers": [],
+            "server": ("localhost", 443),
+            "client": ("127.0.0.1", 12345),
+        }
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        request = Request(scope, receive)
+        with patch.dict(os.environ, {"FACE_PROVIDER_API_TOKEN": "expected-token"}):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(app.embed_face(request, "Bearer wrong-token"))
+        self.assertEqual(raised.exception.status_code, 401)
 
     def test_alignment_rejects_no_face(self):
         class EmptyFaceDetector:
