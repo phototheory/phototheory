@@ -129,10 +129,10 @@ export async function POST(request: NextRequest) {
   if (providerEndpoint && providerEndpoint.protocol !== "https:") {
     return response({ success: false, error: "Face embedding provider must use HTTPS." }, 503);
   }
-  const modelName = process.env.FACE_EMBEDDING_MODEL_NAME || "insightface";
-  const modelVersion = process.env.FACE_EMBEDDING_MODEL_VERSION || "buffalo_l";
-  if (!providerUrl || !providerToken) {
-    return response({ success: false, error: "Face embedding provider is not configured." }, 503);
+  const modelName = process.env.FACE_EMBEDDING_MODEL_NAME?.trim();
+  const modelVersion = process.env.FACE_EMBEDDING_MODEL_VERSION?.trim();
+  if (!providerUrl || !providerToken || !modelName || !modelVersion) {
+    return response({ success: false, error: "Face embedding provider URL, token, model name and model version must be configured explicitly." }, 503);
   }
 
   const admin = createAdminClient();
