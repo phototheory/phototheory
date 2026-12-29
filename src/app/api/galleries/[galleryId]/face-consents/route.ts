@@ -165,7 +165,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const admin = createAdminClient();
     const baseQuery = () => admin
       .from("face_search_consents")
-      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, evidence_file_name, evidence_mime_type, evidence_size_bytes, created_at")
+      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, evidence_storage_key, evidence_file_name, evidence_mime_type, evidence_size_bytes, created_at")
       .eq("studio_id", access.gallery.studio_id)
       .eq("gallery_id", access.gallery.id)
       .eq("subject_ref", body.subjectRef);
