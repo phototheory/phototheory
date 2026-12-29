@@ -9,7 +9,7 @@ The default configuration uses:
 - **Recognition:** AuraFace-v1 glintr100.onnx, a 512-dimensional ArcFace-compatible recognition model published under Apache-2.0. The upstream model file SHA-256 is pinned in the download script.
 - **Detection and alignment landmarks:** OpenCV Zoo YuNet face_detection_yunet_2023mar.onnx, distributed by OpenCV Zoo under MIT. Its SHA-256 is pinned in the download script.
 
-The detector is used only to verify that the manually selected crop contains exactly one face and to obtain five landmarks for alignment. It does not scan the original gallery photo.
+The detector is used only to verify that the manually selected crop contains exactly one face and to obtain five landmarks for alignment. It does not scan the original gallery photo. The configured model version includes the recognition-weight revision, YuNet detector revision, and alignment/preprocessing revision. Increment it whenever any of those components changes; PHOTOTHEORY keeps embeddings from different model versions in separate groups.
 
 The Apache-2.0 and MIT license files must be retained with the deployed model artifacts. Model-code licenses do not replace review of training-data provenance, local biometric/privacy law, customer contracts, and the intended population's accuracy. In particular, the YuNet model's training-data provenance has been raised upstream; obtain legal review before commercial production use. Do not treat a model-card license label as a complete legal assessment.
 
