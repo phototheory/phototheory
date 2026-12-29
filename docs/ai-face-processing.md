@@ -91,7 +91,7 @@ Send:
 
 \`Authorization: Bearer <FACE_PROCESSING_WORKER_SECRET>\`
 
-The current claim RPC only claims \`generate_embeddings\` jobs. Other job types, including \`delete_subject_data\`, remain queued until a dedicated worker and deletion workflow are implemented. Do not interpret a queued deletion job as completed deletion. Call the worker from a trusted scheduler or queue runner, not from a public browser. A scheduler should invoke it repeatedly while queued jobs exist, with a sensible interval and concurrency limit. Start with one concurrent worker until the Supabase claim and provider throughput have been load-tested.
+The current claim RPC only claims \`generate_embeddings\` jobs. Other job types, including \`delete_subject_data\`, remain queued until a dedicated worker and deletion workflow are implemented. Do not interpret a queued deletion job as completed deletion. Call the worker from a trusted scheduler or queue runner, not from a public browser. The repository includes `.github/workflows/face-processing-worker.yml`: after that workflow is merged into the default branch, GitHub Actions invokes the worker every five minutes and can process up to four jobs per run. It can also be started manually with `workflow_dispatch`. Configure the repository variable `PHOTOTHEORY_APP_URL` and repository secret `FACE_PROCESSING_WORKER_SECRET`; the same worker secret must be set in the application server environment. If either GitHub setting is missing, the workflow safely skips. Start with this single-concurrency scheduler until the Supabase claim and provider throughput have been load-tested.
 
 ## Security behavior
 
