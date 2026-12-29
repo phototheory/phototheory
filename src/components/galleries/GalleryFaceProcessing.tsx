@@ -24,6 +24,7 @@ type GroupMember = {
 };
 type FaceGroup = {
   id: string;
+  subject_ref: string;
   group_label: string;
   face_count: number;
   group_status: string | null;
@@ -458,6 +459,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="text-sm font-medium text-[#34342f]">{group.group_label}</p>
+                        <p className="text-[11px] text-[#99958c]">Subject ref: {group.subject_ref.slice(0, 8)}</p>
                         <p className="text-xs text-[#77766f]">{group.face_count} selected face{group.face_count === 1 ? "" : "s"}</p>
                       </div>
                       <span className="rounded-full bg-white px-2 py-1 text-xs capitalize text-[#77766f]">
