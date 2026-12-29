@@ -108,6 +108,24 @@ The current claim RPC only claims \`generate_embeddings\` jobs. Other job types,
 - The grouping RPC compares only embeddings belonging to the exact same consent record, with active, unexpired consent and the same model name/version. Face groups are structurally linked to that consent record. New groups begin in `needs_review`; an authorized photographer can mark a group reviewed or return it to review. The review RPC locks the same consent row as withdrawal, and groups with expired or withdrawn consent are not returned by the dashboard API.
 - Grouping is similarity-based and can make mistakes. Photographer review is required before exposing groups to clients.
 
+## Non-production acceptance test checklist
+
+Run these checks only in a dedicated non-production studio and gallery with test photos and test consent evidence.
+
+1. **Consent evidence:** create an anonymous subject, upload a valid PDF/JPEG/PNG, verify the private evidence download is restricted to authorized studio roles, and confirm invalid MIME types, mismatched file signatures, multiple files, and files over 10 MiB are rejected.
+2. **Grant and expiry:** verify consent cannot be granted without evidence, pending records cannot process faces, expired dates are rejected, and an active grant appears in the face-processing subject selector.
+3. **Manual selection:** verify no job is created without an active consent, ready gallery photo, and valid normalized rectangle. Confirm the selected rectangle is the only image region sent to the provider.
+4. **Worker authorization:** verify missing/incorrect worker secrets are rejected, non-HTTPS provider URLs are rejected, and provider responses with invalid JSON, more than 64 KiB, non-finite values, or an embedding dimension other than 512 are rejected.
+5. **Grouping and review:** process several manually selected faces for the same consenting subject, verify grouping never crosses consent records or model versions, and confirm new groups begin in `needs_review`.
+6. **Correction:** remove one selected face, verify its embedding is deleted, group count and representative photo are recalculated, and the group returns to `needs_review`. Select the same region again and verify a new job can be created.
+7. **Manual retry:** force a job to fail, retry it, verify the retry count is capped at three, and confirm retry is rejected after consent expiry or withdrawal.
+8. **Withdrawal race:** withdraw consent while a job is queued and while a provider request is in flight. Verify jobs are cancelled, embeddings and empty groups are removed, and no later save/group operation succeeds.
+9. **Expiry cleanup:** set a short expiry, wait until it passes, invoke the scheduled worker, and verify the consent becomes `expired`, queued/processing jobs are cancelled, embeddings and empty groups are deleted, and the evidence audit file remains private.
+10. **Isolation:** attempt all consent, evidence, job, review, retry, and selected-face removal operations from a different studio and from viewer/editor roles. Verify no cross-studio data is returned or changed and unauthorized writes are denied.
+11. **Scheduler:** verify the GitHub Actions workflow safely skips when its URL/secret settings are absent, performs expiry cleanup when provider configuration is absent, and drains no more than four jobs per scheduled run.
+
+Record the expected and actual result for each check before enabling the feature for real client galleries.
+
 ## Operational limitations before production
 
 1. Apply and verify the grouping migration in Supabase.
