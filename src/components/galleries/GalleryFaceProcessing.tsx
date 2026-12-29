@@ -28,6 +28,8 @@ type FaceGroup = {
   face_count: number;
   group_status: string | null;
   confidence_score: number | null;
+  review_status: "needs_review" | "reviewed";
+  reviewed_at: string | null;
   members: GroupMember[];
 };
 
@@ -58,6 +60,7 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
   const [hasMorePhotos, setHasMorePhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [retryingJob, setRetryingJob] = useState<string | null>(null);
+  const [reviewingGroup, setReviewingGroup] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [photoError, setPhotoError] = useState("");
   const [notice, setNotice] = useState("");
@@ -252,6 +255,32 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
     }
   }
 
+  async function updateGroupReview(groupId: string, reviewStatus: "needs_review" | "reviewed") {
+    setReviewingGroup(groupId);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(
+        `/api/galleries/${galleryId}/face-processing/groups/${groupId}/review`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reviewStatus }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Unable to update the face-group review.");
+      }
+      setNotice(data.message || "Face-group review updated.");
+      await loadWorkspace();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update the face-group review.");
+    } finally {
+      setReviewingGroup(null);
+    }
+  }
+
   const activeConsents = consents.filter(validConsent);
 
   return (
@@ -431,8 +460,30 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
                         <p className="text-xs text-[#77766f]">{group.face_count} selected face{group.face_count === 1 ? "" : "s"}</p>
                       </div>
                       <span className="rounded-full bg-white px-2 py-1 text-xs capitalize text-[#77766f]">
-                        {group.group_status ?? "review"}
+                        {group.review_status.replaceAll("_", " ")}
                       </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      {group.reviewed_at && (
+                        <p className="text-[11px] text-[#77766f]">
+                          Reviewed {new Date(group.reviewed_at).toLocaleDateString("en-IN")}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void updateGroupReview(
+                          group.id,
+                          group.review_status === "reviewed" ? "needs_review" : "reviewed"
+                        )}
+                        disabled={reviewingGroup !== null}
+                        className="rounded-lg border border-[#b9a486] px-3 py-1.5 text-xs font-medium text-[#34483b] disabled:opacity-50"
+                      >
+                        {reviewingGroup === group.id
+                          ? "Saving..."
+                          : group.review_status === "reviewed"
+                            ? "Return to review"
+                            : "Mark reviewed"}
+                      </button>
                     </div>
                     {group.members?.length ? (
                       <div className="mt-3 grid grid-cols-4 gap-2">
