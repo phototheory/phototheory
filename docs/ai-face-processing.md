@@ -50,7 +50,7 @@ Configure these server-only environment variables in the deployment environment:
 - \`FACE_EMBEDDING_MODEL_NAME\`: explicit, commercially approved model identifier stored with embeddings. Required.
 - \`FACE_EMBEDDING_MODEL_VERSION\`: explicit model version stored with embeddings. Required.
 
-The worker intentionally has no default model. Select and license-review the provider and model before configuring these values.
+The worker intentionally has no default model. Select and license-review the provider and model before configuring these values. The dashboard checks server-side readiness without exposing secrets, and the job-creation API returns HTTP 503 until the worker secret, HTTPS provider URL, provider token, model name and model version are all configured. This prevents jobs from accumulating in a queue that cannot be processed.
 
 Never expose these values through \`NEXT_PUBLIC_*\` variables or client-side code.
 
