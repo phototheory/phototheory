@@ -7,7 +7,7 @@ services:
     environment:
       FACE_PROVIDER_API_TOKEN: ${FACE_PROVIDER_API_TOKEN:?Set a long random provider token}
       FACE_EMBEDDING_MODEL_NAME: ${FACE_EMBEDDING_MODEL_NAME:-auraface-glintr100}
-      FACE_EMBEDDING_MODEL_VERSION: ${FACE_EMBEDDING_MODEL_VERSION:-94ee6ce}
+      FACE_EMBEDDING_MODEL_VERSION: ${FACE_EMBEDDING_MODEL_VERSION:-94ee6ce-yunet-664c75e-align-v1}
       FACE_RECOGNITION_MODEL_PATH: /models/glintr100.onnx
       FACE_DETECTOR_MODEL_PATH: /models/face_detection_yunet_2023mar.onnx
     volumes:
