@@ -1,4 +1,7 @@
 {$FACE_PROVIDER_DOMAIN} {
+    request_body {
+        max_size 5MB
+    }
     encode zstd gzip
     reverse_proxy face-provider:8080
     header {
