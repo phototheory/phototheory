@@ -15,12 +15,20 @@ type Job = {
   error_message: string | null;
   created_at: string;
 };
+type GroupMember = {
+  id: string;
+  photoId: string;
+  fileName: string;
+  qualityScore: number | null;
+  thumbnailUrl: string | null;
+};
 type FaceGroup = {
   id: string;
   group_label: string;
   face_count: number;
   group_status: string | null;
   confidence_score: number | null;
+  members: GroupMember[];
 };
 
 type Props = { galleryId: string };
@@ -381,14 +389,50 @@ export default function GalleryFaceProcessing({ galleryId }: Props) {
             {groups.length === 0 ? (
               <p className="mt-3 text-sm text-[#77766f]">No reviewed face groups yet.</p>
             ) : (
-              <ul className="mt-3 space-y-2">
+              <ul className="mt-3 space-y-3">
                 {groups.map((group) => (
-                  <li key={group.id} className="flex items-center justify-between gap-3 rounded-lg bg-[#f5f2ec] px-3 py-2">
-                    <div>
-                      <p className="text-sm font-medium text-[#34342f]">{group.group_label}</p>
-                      <p className="text-xs text-[#77766f]">{group.face_count} selected face{group.face_count === 1 ? "" : "s"}</p>
+                  <li key={group.id} className="rounded-xl bg-[#f5f2ec] p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium text-[#34342f]">{group.group_label}</p>
+                        <p className="text-xs text-[#77766f]">{group.face_count} selected face{group.face_count === 1 ? "" : "s"}</p>
+                      </div>
+                      <span className="rounded-full bg-white px-2 py-1 text-xs capitalize text-[#77766f]">
+                        {group.group_status ?? "review"}
+                      </span>
                     </div>
-                    <span className="text-xs capitalize text-[#77766f]">{group.group_status ?? "review"}</span>
+                    {group.members?.length ? (
+                      <div className="mt-3 grid grid-cols-4 gap-2">
+                        {group.members.slice(0, 8).map((member) => (
+                          <div key={member.id} className="min-w-0">
+                            <div className="aspect-square overflow-hidden rounded-lg bg-white">
+                              {member.thumbnailUrl ? (
+                                <img
+                                  src={member.thumbnailUrl}
+                                  alt={member.fileName}
+                                  loading="lazy"
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-full items-center justify-center px-1 text-center text-[10px] text-[#99958c]">
+                                  Preview unavailable
+                                </div>
+                              )}
+                            </div>
+                            <p className="mt-1 truncate text-[10px] text-[#77766f]" title={member.fileName}>
+                              {member.fileName}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-[#99958c]">No photo previews are available for this group.</p>
+                    )}
+                    {group.members && group.members.length > 8 && (
+                      <p className="mt-2 text-xs text-[#77766f]">
+                        Showing 8 of {group.members.length} selected photos.
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>
