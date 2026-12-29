@@ -257,7 +257,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         return jsonResponse({ success: false, error: "Consent withdrawal could not be verified." }, 500);
       }
 
-      return jsonResponse({ success: true, consent: updated, cleanup });
+      const safeUpdatedConsent = Object.fromEntries(
+        Object.entries(updated).filter(([key]) => key !== "evidence_storage_key")
+      );
+      return jsonResponse({ success: true, consent: safeUpdatedConsent, cleanup });
     }
 
     return jsonResponse({ success: false, error: "Unsupported consent action." }, 400);
