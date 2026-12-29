@@ -4,11 +4,15 @@
 
 This first release is photographer-led and consent-gated. It does not run face detection across a gallery. A photographer must:
 
-1. Record documented permission for a specific anonymous subject.
-2. Select that active subject.
-3. Select a gallery photo.
-4. Draw a normalized rectangle around that person's face.
-5. Queue the selected face for embedding and grouping.
+1. Create an anonymous subject record.
+2. Upload documented permission evidence (private PDF, JPEG, or PNG, up to 10 MiB).
+3. Record the permission method and optional expiry date. The API refuses to grant consent without an attached evidence file.
+4. Select that active subject.
+5. Select a gallery photo.
+6. Draw a normalized rectangle around that person's face.
+7. Queue the selected face for embedding and grouping.
+
+Consent evidence is stored in the private `private-documents` bucket under a studio/gallery/subject-scoped key. It is not exposed in consent-list responses. An authenticated, role-checked route issues a 60-second download URL. Evidence remains available as an audit record after withdrawal.
 
 The worker processes only the submitted region. It does not scan the rest of the image for additional people. Client selfie search is not part of this release.
 
@@ -24,9 +28,11 @@ The application expects these Supabase functions to exist:
 
 The four core functions are version-controlled in \`supabase/migrations/202612280002_add_face_processing_core_rpcs.sql\`. The consent-isolated grouping functions and stale-job recovery are in \`supabase/migrations/202612280001_assign_face_embeddings_to_groups.sql\`. Migration \`202612280003_harden_face_withdrawal_concurrency.sql\` serializes grouping and withdrawal on the consent row and cancels queued and processing jobs. Migration \`202612280004_limit_claims_to_supported_face_jobs.sql\` limits the current claim RPC to \`generate_embeddings\`, the only job type implemented by this worker.
 
+Migration `202612290001_add_face_consent_evidence.sql` adds private evidence metadata and constraints to consent records. Apply it after migrations 001 through 004. It requires the `private-documents` storage bucket to exist.
+
 These are feature migrations, not a complete Supabase database bootstrap. They require the PHOTOTHEORY base schema, face-processing tables, composite keys, indexes, the \`extensions.vector(512)\` embedding column, and pgvector extension to exist first. The repository does not yet contain a complete migration history for every application table and policy, so these feature migrations cannot initialize an empty Supabase project.
 
-For the existing development project, if migrations 001, 002 and 003 have already been applied, apply only migration 004 next. Verify the function definition and service-role-only execute grant afterward. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 004 in timestamp order.
+For the existing development project, if migrations 001 through 004 have already been applied, apply migration 005 next. Verify the new consent evidence columns and constraint afterward. For a new project, first provision the complete base schema and required extensions, then apply feature migrations 001 through 005 in timestamp order.
 
 ## Worker environment
 
@@ -35,8 +41,10 @@ Configure these server-only environment variables in the deployment environment:
 - \`FACE_PROCESSING_WORKER_SECRET\`: a long random secret used by the scheduler to call the worker.
 - \`FACE_EMBEDDING_PROVIDER_URL\`: HTTPS URL of a trusted embedding service.
 - \`FACE_EMBEDDING_PROVIDER_TOKEN\`: bearer token for that service.
-- \`FACE_EMBEDDING_MODEL_NAME\`: model identifier stored with embeddings. Defaults to \`insightface\`.
-- \`FACE_EMBEDDING_MODEL_VERSION\`: model version stored with embeddings. Defaults to \`buffalo_l\`.
+- \`FACE_EMBEDDING_MODEL_NAME\`: explicit, commercially approved model identifier stored with embeddings. Required.
+- \`FACE_EMBEDDING_MODEL_VERSION\`: explicit model version stored with embeddings. Required.
+
+The worker intentionally has no default model. Select and license-review the provider and model before configuring these values.
 
 Never expose these values through \`NEXT_PUBLIC_*\` variables or client-side code.
 
