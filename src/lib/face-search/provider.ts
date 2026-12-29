@@ -84,3 +84,29 @@ export function isFaceProcessingConfigured(
 ): boolean {
   return getFaceEmbeddingProviderConfig(env) !== null;
 }
+
+/**
+ * Verify that the configured self-hosted provider is reachable and has finished
+ * loading its models. This only requests the small health endpoint; no image or
+ * biometric data is sent.
+ */
+export async function isFaceEmbeddingProviderHealthy(
+  env: Record<string, string | undefined> = process.env,
+  fetcher: typeof fetch = fetch
+): Promise<boolean> {
+  const config = getFaceEmbeddingProviderConfig(env);
+  if (!config) return false;
+
+  try {
+    const healthUrl = new URL("/health", config.endpoint);
+    const response = await fetcher(healthUrl, {
+      method: "GET",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(2500),
+    });
+    return response.ok && !response.redirected;
+  } catch {
+    return false;
+  }
+}
