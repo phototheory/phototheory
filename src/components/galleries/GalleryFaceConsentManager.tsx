@@ -239,7 +239,7 @@ export default function GalleryFaceConsentManager({ galleryId }: Props) {
                         rel="noopener noreferrer"
                         className="rounded-lg border border-[#ded8ce] px-3 py-2 text-sm text-[#55534d]"
                       >
-                        View private evidence
+                        Download private evidence
                       </a>
                     )}
                     {(consent.consent_status === "pending" || consent.consent_status === "granted") && (
