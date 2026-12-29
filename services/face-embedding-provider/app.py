@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hmac
@@ -12,6 +13,7 @@ import numpy as np
 import onnxruntime as ort
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 MAX_REQUEST_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
@@ -48,6 +50,7 @@ app = FastAPI(
     openapi_url=None,
 )
 runtime: Runtime | None = None
+inference_lock = asyncio.Lock()
 
 
 def _required_env(name: str) -> str:
@@ -109,6 +112,7 @@ def _load_runtime() -> Runtime:
 @app.on_event("startup")
 def startup() -> None:
     global runtime
+    cv2.setNumThreads(2)
     runtime = _load_runtime()
 
 
@@ -241,9 +245,12 @@ async def embed_face(
     if current is None:
         raise HTTPException(status_code=503, detail="Face provider is not ready.")
 
-    image = _decode_image(payload.get("image_base64"))
-    aligned, detection_confidence = _align_face(image, current)
-    embedding = _create_embedding(aligned, current)
+    image = await run_in_threadpool(_decode_image, payload.get("image_base64"))
+    # Serialize access to the shared YuNet detector and ONNX session while keeping
+    # the ASGI event loop responsive for health checks and request timeouts.
+    async with inference_lock:
+        aligned, detection_confidence = await run_in_threadpool(_align_face, image, current)
+        embedding = await run_in_threadpool(_create_embedding, aligned, current)
 
     return JSONResponse(
         {
