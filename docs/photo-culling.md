@@ -18,7 +18,7 @@ This is a deterministic image-processing heuristic using the existing Sharp depe
 
 ## Privacy and safety
 
-- Analysis runs inside the PHOTOTHEORY application server using the authenticated user's access to the private `photo-originals` bucket.
+- Analysis runs inside the PHOTOTHEORY application server. The route authenticates the user, verifies active membership and the selected photo's exact studio/gallery scope, validates the gallery-prefixed storage key, and only then uses the server-only admin client to read the private original. The service-role key is never sent to the browser.
 - The feature does not call an external image-analysis provider.
 - It does not perform face detection, face recognition, emotion analysis, or closed-eye detection.
 - It does not delete, move, or alter original photos.
