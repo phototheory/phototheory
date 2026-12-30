@@ -76,6 +76,7 @@ jobs:
     name: Publish provider image to GHCR
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/ai-face-processing')
     needs:
+      - checks
       - provider-tests
       - provider-container
     runs-on: ubuntu-latest
