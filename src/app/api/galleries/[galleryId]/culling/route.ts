@@ -8,7 +8,6 @@ import { analyzePhotoBuffer, hammingDistance, MAX_CULLING_IMAGE_BYTES } from "@/
 import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import { createClient } from "@/lib/supabase/server";
 
-export const runtime = "nodejs";
 
 const WRITE_ROLES = ["owner", "admin", "photographer"];
 const MAX_BATCH_SIZE = 4;
