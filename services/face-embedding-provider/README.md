@@ -19,29 +19,49 @@ From this directory on a Linux host:
 
     bash scripts/download-models.sh
 
-The script downloads the pinned model revisions and verifies both SHA-256 checksums. It exits if either file differs. The model files are deliberately not committed to Git.
+The script downloads the pinned model revisions and verifies both SHA-256 checksums. It exits if either file differs. The model files are deliberately not committed to Git or included in the container image.
 
 Expected files:
 
 - models/glintr100.onnx
 - models/face_detection_yunet_2023mar.onnx
 
+## Container image in GitHub Container Registry
+
+The GitHub Actions workflow builds and tests this provider on pull requests. When a change is pushed to `main`, it publishes:
+
+- `ghcr.io/phototheory/phototheory-face-provider:latest`
+- `ghcr.io/phototheory/phototheory-face-provider:sha-<commit>`
+
+The image contains the application and Python dependencies, but not the model weights. The host must download the model files above and mount the local `models` directory read-only.
+
+The package may be private by default. If it is private, authenticate on the deployment host with a GitHub token that has `read:packages` permission. Do not put that token in this repository or in the provider's `.env` file. If you choose to make the package public, verify its visibility in the GitHub package settings first.
+
 ## Configure and run
 
-Copy .env.example to .env and set:
+Copy `.env.example` to `.env` and set:
 
-- FACE_PROVIDER_DOMAIN: a public DNS hostname pointing to this host.
-- FACE_PROVIDER_API_TOKEN: a long random secret. Use the same value for the app's FACE_EMBEDDING_PROVIDER_TOKEN.
-- FACE_EMBEDDING_MODEL_NAME: keep auraface-glintr100 unless changing the model.
-- FACE_EMBEDDING_MODEL_VERSION: keep 94ee6ce-yunet-664c75e-align-v1 unless changing the model.
+- `FACE_PROVIDER_DOMAIN`: a public DNS hostname pointing to this host.
+- `FACE_PROVIDER_API_TOKEN`: a long random secret. Use the same value for the app's `FACE_EMBEDDING_PROVIDER_TOKEN`.
+- `FACE_EMBEDDING_MODEL_NAME`: keep `auraface-glintr100` unless changing the model.
+- `FACE_EMBEDDING_MODEL_VERSION`: keep `94ee6ce-yunet-664c75e-align-v1` unless changing the model.
 
 Generate a secret with:
 
     openssl rand -hex 32
 
-Then start the service:
+Download and verify the model files, then start the service.
+
+For local development:
 
     docker compose up -d --build
+    docker compose ps
+    docker compose logs --tail=100 face-provider
+
+For a host using the published image:
+
+    docker compose pull face-provider
+    docker compose up -d --no-build
     docker compose ps
     docker compose logs --tail=100 face-provider
 
@@ -55,7 +75,7 @@ Set these server-only variables in the PHOTOTHEORY application deployment:
     FACE_EMBEDDING_MODEL_NAME=auraface-glintr100
     FACE_EMBEDDING_MODEL_VERSION=94ee6ce-yunet-664c75e-align-v1
 
-The worker secret and provider token are different secrets. Never use a NEXT_PUBLIC_* variable for either value. Configure the same worker secret in the GitHub Actions repository secret used by the scheduler.
+The worker secret and provider token are different secrets. Never use a `NEXT_PUBLIC_*` variable for either value. Configure the same worker secret in the GitHub Actions repository secret used by the scheduler.
 
 ## API contract
 
@@ -69,14 +89,14 @@ The service accepts the request shape sent by the PHOTOTHEORY worker:
       "embedding_dimensions": 512
     }
 
-It requires Authorization: Bearer <FACE_PROVIDER_API_TOKEN>. The crop is decoded in memory, checked for exactly one face, aligned using five landmarks, and passed to the recognition model. The response contains exactly 512 finite, L2-normalized values and a detector-confidence quality score. No source image, crop, or embedding is written to persistent storage.
+It requires `Authorization: Bearer <FACE_PROVIDER_API_TOKEN>`. The crop is decoded in memory, checked for exactly one face, aligned using five landmarks, and passed to the recognition model. The response contains exactly 512 finite, L2-normalized values and a detector-confidence quality score. No source image, crop, or embedding is written to persistent storage.
 
 The service rejects oversized requests, malformed base64, invalid images, multiple/no faces, model mismatches, invalid dimensions, and unauthorized requests. It disables access logs and API schema routes to reduce accidental data exposure.
 
 ## Operational requirements
 
 - Use a dedicated host or private compute environment with restricted administrator access.
-- Keep the model directory read-only and protect the .env file.
+- Keep the model directory read-only and protect the `.env` file.
 - Configure firewall rules so only HTTPS reaches Caddy; do not expose port 8080.
 - Monitor container health, CPU/RAM, queue depth, latency and failure rates without logging image payloads or embeddings.
 - Back up neither image payloads nor embeddings from this service. The application's database remains the only embedding store.
