@@ -65,7 +65,7 @@ async function GalleryCullingPageContent({ params }: Props) {
           ← BACK TO GALLERY
         </Link>
         <p className="mt-6 text-xs tracking-[0.25em] text-[#77766F]">
-          PHOTOTHEORY · AI PHOTO CULLING
+          PHOTOTHEORY · PHOTO CULLING ASSISTANT
         </p>
         <h1 className="mt-2 text-2xl font-semibold text-[#171717]">
           {gallery.title}
