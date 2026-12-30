@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 const WRITE_ROLES = ["owner", "admin", "photographer"];
-const MAX_BATCH_SIZE = 12;
+const MAX_BATCH_SIZE = 4;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i;
 
