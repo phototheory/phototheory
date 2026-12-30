@@ -3,6 +3,7 @@ name: Face processing checks
 on:
   push:
     branches:
+      - main
       - feature/ai-face-processing
   pull_request:
     branches:
@@ -41,6 +42,7 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+
   provider-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -70,3 +72,47 @@ jobs:
       - name: Build provider container
         run: docker build -t phototheory-face-provider:ci services/face-embedding-provider
 
+  publish-provider-image:
+    name: Publish provider image to GHCR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - provider-tests
+      - provider-container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/phototheory-face-provider
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-
+
+      - name: Build and publish provider image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/face-embedding-provider
+          file: services/face-embedding-provider/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
