@@ -30,9 +30,7 @@ function createDifferenceHash(pixels: Buffer) {
 
   for (let y = 0; y < 8; y += 1) {
     for (let x = 0; x < 8; x += 1) {
-      const left = pixels[y * 9 + x];
-      const right = pixels[y * 9 + x + 1];
-      bits += left > right ? "1" : "0";
+      bits += pixels[y * 9 + x] > pixels[y * 9 + x + 1] ? "1" : "0";
     }
   }
 
@@ -92,15 +90,11 @@ export async function analyzePhotoBuffer(
     throw new Error("Image content does not match its declared MIME type.");
   }
 
+  const swapsDimensions = [5, 6, 7, 8].includes(metadata.orientation ?? 1);
+  const width = swapsDimensions ? metadata.height : metadata.width;
+  const height = swapsDimensions ? metadata.width : metadata.height;
+
   const normalized = image.rotate();
-  const oriented = await normalized.metadata();
-  const width = oriented.width;
-  const height = oriented.height;
-
-  if (!width || !height) {
-    throw new Error("Unable to read image dimensions.");
-  }
-
   const [analysisPixels, hashPixels] = await Promise.all([
     normalized
       .clone()
@@ -135,8 +129,8 @@ export async function analyzePhotoBuffer(
       const index = y * 256 + x;
       const value =
         analysisPixels[index - 256] +
-        analysisPixels[index - 1] * 1 +
-        analysisPixels[index + 1] * 1 +
+        analysisPixels[index - 1] +
+        analysisPixels[index + 1] +
         analysisPixels[index + 256] -
         analysisPixels[index] * 4;
 
