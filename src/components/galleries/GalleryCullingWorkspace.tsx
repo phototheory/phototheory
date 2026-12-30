@@ -26,7 +26,7 @@ type CullingResult = {
   analyzed_at: string;
 };
 
-const MAX_SELECTION = 12;
+const MAX_SELECTION = 4;
 
 function scoreLabel(value: number) {
   return Number(value).toFixed(0);
