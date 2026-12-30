@@ -74,7 +74,7 @@ jobs:
 
   publish-provider-image:
     name: Publish provider image to GHCR
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/ai-face-processing')
     needs:
       - provider-tests
       - provider-container
@@ -103,7 +103,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/phototheory-face-provider
           tags: |
-            type=raw,value=latest
+            type=ref,event=branch
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,prefix=sha-
 
       - name: Build and publish provider image
