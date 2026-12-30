@@ -70,6 +70,16 @@ create policy "Photo culling writers can insert results"
         and photo.studio_id = photo_culling_results.studio_id
         and photo.gallery_id = photo_culling_results.gallery_id
     )
+    and (
+      photo_culling_results.duplicate_of_photo_id is null
+      or exists (
+        select 1
+        from public.photos duplicate_photo
+        where duplicate_photo.id = photo_culling_results.duplicate_of_photo_id
+          and duplicate_photo.studio_id = photo_culling_results.studio_id
+          and duplicate_photo.gallery_id = photo_culling_results.gallery_id
+      )
+    )
   );
 
 drop policy if exists "Photo culling writers can update results"
@@ -102,6 +112,16 @@ create policy "Photo culling writers can update results"
       where photo.id = photo_culling_results.photo_id
         and photo.studio_id = photo_culling_results.studio_id
         and photo.gallery_id = photo_culling_results.gallery_id
+    )
+    and (
+      photo_culling_results.duplicate_of_photo_id is null
+      or exists (
+        select 1
+        from public.photos duplicate_photo
+        where duplicate_photo.id = photo_culling_results.duplicate_of_photo_id
+          and duplicate_photo.studio_id = photo_culling_results.studio_id
+          and duplicate_photo.gallery_id = photo_culling_results.gallery_id
+      )
     )
   );
 
