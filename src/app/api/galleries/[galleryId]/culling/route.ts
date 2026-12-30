@@ -187,6 +187,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const results: Record<string, unknown>[] = [];
     const failures: { photoId: string; error: string }[] = [];
 
+    const admin = createAdminClient();
+
     for (const photo of photos) {
       if (!isValidOriginalKey(photo.storage_key, access.gallery.studio_id, galleryId)) {
         failures.push({ photoId: photo.id, error: "Photo storage path is invalid." });
@@ -205,7 +207,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
       // Storage reads use the server-only admin client only after the authenticated
       // user's active membership and exact gallery/photo scope have been verified.
-      const admin = createAdminClient();
       const { data: file, error: downloadError } = await admin.storage
         .from("photo-originals")
         .download(photo.storage_key);
