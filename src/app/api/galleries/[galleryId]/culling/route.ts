@@ -6,6 +6,7 @@ import {
 } from "@/lib/auth/studio-membership";
 import { analyzePhotoBuffer, hammingDistance, MAX_CULLING_IMAGE_BYTES } from "@/lib/photo-culling/analysis";
 import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 
@@ -202,7 +203,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
         continue;
       }
 
-      const { data: file, error: downloadError } = await access.supabase.storage
+      // Storage reads use the server-only admin client only after the authenticated
+      // user's active membership and exact gallery/photo scope have been verified.
+      const admin = createAdminClient();
+      const { data: file, error: downloadError } = await admin.storage
         .from("photo-originals")
         .download(photo.storage_key);
 
