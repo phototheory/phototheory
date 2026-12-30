@@ -13,8 +13,8 @@ create table if not exists public.photo_culling_results (
   resolution_score numeric(5, 2) not null check (resolution_score between 0 and 100),
   quality_score numeric(5, 2) not null check (quality_score between 0 and 100),
   flags text[] not null default '{}',
-  exact_hash char(64) not null,
-  perceptual_hash char(16) not null,
+  exact_hash text not null check (exact_hash ~ '^[0-9a-f]{64}$'),
+  perceptual_hash text not null check (perceptual_hash ~ '^[0-9a-f]{16}$'),
   duplicate_of_photo_id uuid references public.photos(id) on delete set null,
   decision text not null default 'undecided'
     check (decision in ('undecided', 'keep', 'reject')),
