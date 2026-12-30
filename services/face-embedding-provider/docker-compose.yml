@@ -1,0 +1,64 @@
+services:
+  face-provider:
+    image: ghcr.io/phototheory/phototheory-face-provider:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      FACE_PROVIDER_API_TOKEN: ${FACE_PROVIDER_API_TOKEN:?Set a long random provider token}
+      FACE_EMBEDDING_MODEL_NAME: ${FACE_EMBEDDING_MODEL_NAME:-auraface-glintr100}
+      FACE_EMBEDDING_MODEL_VERSION: ${FACE_EMBEDDING_MODEL_VERSION:-94ee6ce-yunet-664c75e-align-v1}
+      FACE_RECOGNITION_MODEL_PATH: /models/glintr100.onnx
+      FACE_DETECTOR_MODEL_PATH: /models/face_detection_yunet_2023mar.onnx
+    volumes:
+      - ./models:/models:ro
+    expose:
+      - "8080"
+    networks:
+      - face-private
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: caddy:2.10.0-alpine
+    restart: unless-stopped
+    environment:
+      FACE_PROVIDER_DOMAIN: ${FACE_PROVIDER_DOMAIN:?Set a public DNS hostname for the provider}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - face-private
+    depends_on:
+      face-provider:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  face-private:
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -18,6 +18,18 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   });
 }
 
+function parseConsentExpiry(value: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (value === undefined || value === null || value === "") return { ok: true, value: null };
+  if (typeof value !== "string") return { ok: false };
+
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const parsed = new Date(isDateOnly ? `${value}T23:59:59.999Z` : value);
+  if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) return { ok: false };
+  if (isDateOnly && parsed.toISOString().slice(0, 10) !== value) return { ok: false };
+
+  return { ok: true, value: parsed.toISOString() };
+}
+
 async function authorizeGallery(galleryId: string) {
   if (!UUID_REGEX.test(galleryId)) {
     return { error: jsonResponse({ success: false, error: "Invalid gallery ID." }, 400) };
@@ -85,7 +97,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("face_search_consents")
-      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, created_at")
+      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, evidence_file_name, evidence_mime_type, evidence_size_bytes, created_at")
       .eq("studio_id", access.gallery.studio_id)
       .eq("gallery_id", access.gallery.id)
       .order("created_at", { ascending: true })
@@ -123,7 +135,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         gallery_id: access.gallery.id,
         consent_status: "pending",
       })
-      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, created_at")
+      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, evidence_file_name, evidence_mime_type, evidence_size_bytes, created_at")
       .single();
 
     if (error || !data) {
@@ -153,7 +165,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const admin = createAdminClient();
     const baseQuery = () => admin
       .from("face_search_consents")
-      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, created_at")
+      .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, evidence_storage_key, evidence_file_name, evidence_mime_type, evidence_size_bytes, created_at")
       .eq("studio_id", access.gallery.studio_id)
       .eq("gallery_id", access.gallery.id)
       .eq("subject_ref", body.subjectRef);
@@ -170,6 +182,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         }, 400);
       }
 
+      const expiry = parseConsentExpiry(body.expiresAt);
+      if (!expiry.ok) {
+        return jsonResponse({ success: false, error: "Choose a valid future consent expiry date, or leave it blank for no expiry." }, 400);
+      }
+
       const { data: existing, error: lookupError } = await baseQuery().maybeSingle();
       if (lookupError) {
         console.error("Face consent lookup failed:", lookupError);
@@ -181,6 +198,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (existing.consent_status !== "pending") {
         return jsonResponse({ success: false, error: "Only pending consent records can be granted. Withdrawn records cannot be reactivated." }, 409);
       }
+      if (!existing.evidence_storage_key) {
+        return jsonResponse({ success: false, error: "Upload the documented consent evidence before recording permission." }, 409);
+      }
 
       const { data, error } = await admin
         .from("face_search_consents")
@@ -189,6 +209,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           consent_method: body.consentMethod,
           privacy_notice_version: NOTICE_VERSION,
           consented_at: new Date().toISOString(),
+          expires_at: expiry.value,
           withdrawn_at: null,
           updated_at: new Date().toISOString(),
         })
@@ -196,7 +217,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         .eq("studio_id", access.gallery.studio_id)
         .eq("gallery_id", access.gallery.id)
         .eq("consent_status", "pending")
-        .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, created_at")
+        .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, evidence_file_name, evidence_mime_type, evidence_size_bytes, created_at")
         .maybeSingle();
 
       if (error || !data) {
@@ -207,28 +228,39 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     if (body.action === "withdraw_consent") {
-      const { data, error } = await admin
-        .from("face_search_consents")
-        .update({
-          consent_status: "withdrawn",
-          withdrawn_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("studio_id", access.gallery.studio_id)
-        .eq("gallery_id", access.gallery.id)
-        .eq("subject_ref", body.subjectRef)
-        .in("consent_status", ["pending", "granted"])
-        .select("id, subject_ref, consent_status, consent_method, privacy_notice_version, consented_at, withdrawn_at, expires_at, created_at")
-        .maybeSingle();
+      const { data: existing, error: lookupError } = await baseQuery().maybeSingle();
+      if (lookupError) {
+        console.error("Face consent withdrawal lookup failed:", lookupError);
+        return jsonResponse({ success: false, error: "Unable to verify the subject record." }, 500);
+      }
+      if (!existing) {
+        return jsonResponse({ success: false, error: "Subject record not found." }, 404);
+      }
 
-      if (error) {
-        console.error("Face consent withdrawal failed:", error);
-        return jsonResponse({ success: false, error: "Unable to withdraw consent." }, 500);
+      const { data: cleanup, error: withdrawalError } = await admin.rpc(
+        "withdraw_face_search_consent",
+        {
+          p_consent_id: existing.id,
+          p_studio_id: access.gallery.studio_id,
+          p_gallery_id: access.gallery.id,
+        }
+      );
+
+      if (withdrawalError) {
+        console.error("Face consent withdrawal cleanup failed:", withdrawalError);
+        return jsonResponse({ success: false, error: "Unable to withdraw consent and clean up associated face data." }, 500);
       }
-      if (!data) {
-        return jsonResponse({ success: false, error: "Active subject record not found. It may already be withdrawn or expired." }, 404);
+
+      const { data: updated, error: updatedError } = await baseQuery().maybeSingle();
+      if (updatedError || !updated || updated.consent_status !== "withdrawn") {
+        console.error("Face consent withdrawal verification failed:", updatedError);
+        return jsonResponse({ success: false, error: "Consent withdrawal could not be verified." }, 500);
       }
-      return jsonResponse({ success: true, consent: data });
+
+      const safeUpdatedConsent = Object.fromEntries(
+        Object.entries(updated).filter(([key]) => key !== "evidence_storage_key")
+      );
+      return jsonResponse({ success: true, consent: safeUpdatedConsent, cleanup });
     }
 
     return jsonResponse({ success: false, error: "Unsupported consent action." }, 400);

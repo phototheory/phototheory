@@ -8,6 +8,7 @@ dist/
 build/
 
 # Environment variables and secrets
+services/face-embedding-provider/models/
 .env
 .env.*
 !.env.example
