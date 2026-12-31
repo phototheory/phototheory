@@ -21,6 +21,10 @@ A studio workspace for managing clients, projects, galleries, photo delivery, cl
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-Backend-3FCF8E?logo=supabase&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Provider-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-336791?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?logo=docker&logoColor=white)
 ![Status](https://img.shields.io/badge/Status-Active_development-B9A486)
 
 </div>
@@ -109,7 +113,7 @@ The current implementation direction is deliberately conservative:
 - Withdrawal cancels queued and processing jobs and removes embeddings associated with that consent.
 - Face grouping is isolated by consent record and model version.
 
-**Important:** AI face search is not yet a generally available, production-ready feature. A commercially approved embedding provider, worker scheduling, provider-side retention/deletion verification, and end-to-end operational testing are still required. The first implementation does not perform automatic gallery-wide face detection and does not include client selfie search.
+**Important:** The application-side face-processing workflow, database migrations, worker, and self-hosted Python embedding provider are implemented in this development branch. The provider has not yet been deployed or connected to a live application environment. Production use still requires provider hosting, secrets and scheduler configuration, commercial and biometric privacy review, representative accuracy evaluation, and end-to-end operational testing. The first implementation does not perform automatic gallery-wide face detection and does not include client selfie search.
 
 ## Product principles
 
@@ -123,19 +127,51 @@ The current implementation direction is deliberately conservative:
 
 ## How the application is built
 
-PHOTOTHEORY uses a modern full-stack web architecture.
+PHOTOTHEORY is built as a TypeScript web application with a separate Python service for consent-gated face processing.
 
-| Layer | Technology |
+### Core web application
+
+| Layer | Technology currently used |
 | --- | --- |
-| Web application | Next.js App Router |
-| UI | React |
-| Language | TypeScript |
-| Styling | Tailwind CSS |
-| Authentication and data | Supabase |
-| Server-side Supabase integration | Supabase SSR |
+| Runtime and package management | Node.js, npm |
+| Web framework and routing | Next.js 16.5.3 App Router |
+| UI library | React 19.3.1, React DOM |
+| Application language | TypeScript 5 |
+| Styling and build integration | Tailwind CSS 4, Turbopack |
+| Authentication and database client | Supabase Auth, Supabase JavaScript client |
+| Server-side session integration | @supabase/ssr |
+| Database | Supabase PostgreSQL |
+| Vector extension | pgvector, with 512-dimensional face embeddings |
 | Image processing | Sharp |
-| Face embeddings | Configurable external provider, not yet production-configured |
-| Vector storage | pgvector with 512-dimensional embeddings for the face-search feature |
+| PDF generation | jsPDF, jsPDF-AutoTable |
+| Code quality and tests | ESLint 10, Node.js test runner |
+
+### AI face-processing service
+
+| Layer | Technology currently used |
+| --- | --- |
+| Language and runtime | Python 3.11 |
+| HTTP API | FastAPI, Uvicorn |
+| Face detection and landmarks | OpenCV Zoo YuNet |
+| Face recognition and embeddings | AuraFace-v1 glintr100 ONNX model |
+| Model inference | ONNX Runtime |
+| Numerical processing | NumPy |
+| Image alignment | OpenCV affine alignment to an ArcFace-compatible template |
+| Packaging | Docker, Docker Compose |
+| HTTPS reverse proxy | Caddy |
+| Model artifacts | Downloaded separately with SHA-256 verification; model weights are not committed to Git |
+
+The Python provider is implemented but not yet deployed. Its model files must be downloaded and mounted in the hosting environment before the service can become healthy.
+
+### CI and delivery
+
+| Area | Technology currently used |
+| --- | --- |
+| Source control | Git and GitHub |
+| Continuous integration | GitHub Actions |
+| Container image build and publishing workflow | Docker and GitHub Container Registry (GHCR) |
+| Application and provider checks | TypeScript, Node.js tests, Next.js production build, Python unit tests, Docker image build |
+| Face-processing worker scheduling | GitHub Actions workflow, subject to deployment and secret configuration |
 
 ### Architecture at a glance
 
@@ -154,7 +190,7 @@ flowchart TD
     J --> F
 ~~~
 
-The face-processing path is an in-development capability and requires provider and scheduler configuration before it can be used operationally.
+The Python provider and worker code are present in this development branch. Operational face processing remains unavailable until the provider is deployed, the application and scheduler secrets are configured, and live end-to-end checks pass.
 
 ## Security and privacy
 
@@ -259,6 +295,8 @@ npm run build
 phototheory/
 ├── docs/
 │   └── ai-face-processing.md
+├── services/
+│   └── face-embedding-provider/  # Python FastAPI, ONNX Runtime and Docker service
 ├── src/
 │   ├── app/
 │   │   ├── api/          # Application API routes
@@ -282,8 +320,8 @@ The following areas still need implementation, integration, or verification befo
 
 - End-to-end testing of all user journeys and role boundaries.
 - Full production security and storage-policy verification.
-- AI embedding provider selection, commercial licensing review, provider integration, and worker scheduling.
-- AI face-processing end-to-end, expiry, retry, and deletion tests.
+- Deploying and configuring the implemented Python embedding provider and worker scheduler.
+- Commercial licensing and biometric privacy review, representative accuracy evaluation, and live AI face-processing tests for expiry, retry, withdrawal, and deletion.
 - Billing, subscriptions, invoices, and expense management.
 - Contracts and a complete client portal.
 - Production deployment, monitoring, backups, and beta testing.
@@ -300,8 +338,9 @@ Features listed as future work should not be interpreted as currently available 
 - [x] Gallery activity and engagement reporting
 - [x] Calendar and task workflows
 - [ ] Complete production security verification
-- [ ] AI face-processing provider and scheduler integration
-- [ ] AI face-search end-to-end validation
+- [x] AI face-processing application workflow and self-hosted Python provider implementation
+- [ ] Deploy and configure AI provider and worker scheduler
+- [ ] AI face-search end-to-end, accuracy, and privacy validation
 - [ ] Contracts and invoices
 - [ ] Subscription and billing workflows
 - [ ] Production launch and beta programme
