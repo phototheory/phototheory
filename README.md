@@ -293,24 +293,233 @@ npm run build
 
 ~~~text
 phototheory/
+├── .github/
+│   └── workflows/
+│       ├── face-processing-ci.yml       # TypeScript, Node, Python and Docker CI
+│       └── face-processing-worker.yml   # Scheduled face-processing worker
+├── .vscode/
+│   └── extensions.json                 # Recommended editor extensions
+├── assets/
+│   └── phototheory-workflow.svg        # README workflow illustration
 ├── docs/
-│   └── ai-face-processing.md
+│   └── ai-face-processing.md           # AI face-processing design and operations
+├── public/
+│   ├── file.svg
+│   ├── globe.svg
+│   ├── next.svg
+│   ├── vercel.svg
+│   └── window.svg
 ├── services/
-│   └── face-embedding-provider/  # Python FastAPI, ONNX Runtime and Docker service
+│   └── face-embedding-provider/
+│       ├── scripts/
+│       │   └── download-models.sh      # Pinned model download and SHA-256 checks
+│       ├── tests/
+│       │   └── test_provider.py        # Python provider tests
+│       ├── .dockerignore
+│       ├── .env.example
+│       ├── Caddyfile                   # HTTPS reverse proxy configuration
+│       ├── Dockerfile
+│       ├── README.md                   # Provider setup and deployment guide
+│       ├── app.py                      # FastAPI face detection and embedding API
+│       ├── docker-compose.yml
+│       └── requirements.txt
 ├── src/
 │   ├── app/
-│   │   ├── api/          # Application API routes
-│   │   ├── auth/         # Authentication callback
-│   │   └── dashboard/    # Studio workspace pages
-│   ├── components/       # Product UI components
-│   └── lib/              # Shared application and Supabase logic
+│   │   ├── api/
+│   │   │   ├── calendar/
+│   │   │   │   ├── events/
+│   │   │   │   │   ├── [eventId]/route.ts
+│   │   │   │   │   └── route.ts
+│   │   │   │   └── route.ts
+│   │   │   ├── clients/
+│   │   │   │   ├── [clientId]/route.ts
+│   │   │   │   └── route.ts
+│   │   │   ├── galleries/
+│   │   │   │   ├── [galleryId]/
+│   │   │   │   │   ├── activity/
+│   │   │   │   │   │   ├── export/route.ts
+│   │   │   │   │   │   └── route.ts
+│   │   │   │   │   ├── clients/
+│   │   │   │   │   │   ├── client[Id]/projects/route.ts
+│   │   │   │   │   │   └── route.ts
+│   │   │   │   │   ├── comments/route.ts
+│   │   │   │   │   ├── cover/route.ts
+│   │   │   │   │   ├── face-consents/
+│   │   │   │   │   │   ├── [subjectRef]/evidence/route.ts
+│   │   │   │   │   └── route.ts
+│   │   │   │   │   ├── face-processing/
+│   │   │   │   │   │   ├── faces/[embeddingId]/route.ts
+│   │   │   │   │   │   ├── groups/[groupId]/review/route.ts
+│   │   │   │   │   │   ├── jobs/[jobId]/retry/route.ts
+│   │   │   │   │   └── jobs/route.ts
+│   │   │   │   │   ├── photos/route.ts
+│   │   │   │   │   ├── shares/route.ts
+│   │   │   │   │   └── route.ts
+│   │   │   │   └── route.ts
+│   │   │   ├── internal/
+│   │   │   │   └── face-processing/worker/route.ts
+│   │   │   ├── notifications/
+│   │   │   │   ├── [notificationId]/route.ts
+│   │   │   │   └── route.ts
+│   │   │   ├── photos/
+│   │   │   │   ├── [photoId]/
+│   │   │   │   │   ├── signed-url/route.ts
+│   │   │   │   └── route.ts
+│   │   │   │   └── upload/route.ts
+│   │   │   ├── projects/
+│   │   │   │   ├── [projectId]/
+│   │   │   │   │   ├── events/[eventId]/route.ts
+│   │   │   │   │   ├── events/route.ts
+│   │   │   │   │   ├── schedule/[eventId]/route.ts
+│   │   │   │   │   ├── schedule/route.ts
+│   │   │   │   │   ├── tasks/[taskId]/route.ts
+│   │   │   │   │   ├── tasks/route.ts
+│   │   │   │   │   └── route.ts
+│   │   │   │   └── route.ts
+│   │   │   ├── proofing/
+│   │   │   │   ├── export/route.ts
+│   │   │   │   └── route.ts
+│   │   │   ├── public/shares/[token]/
+│   │   │   │   ├── activity/route.ts
+│   │   │   │   ├── comments/route.ts
+│   │   │   │   ├── favorites/route.ts
+│   │   │   │   ├── photos/[photoId]/download/route.ts
+│   │   │   │   ├── proofing/route.ts
+│   │   │   │   └── route.ts
+│   │   │   └── studios/[studioId]/
+│   │   │       ├── activity/route.ts
+│   │   │       └── members/route.ts
+│   │   ├── auth/confirm/route.ts
+│   │   ├── dashboard/
+│   │   │   ├── calendar/page.tsx
+│   │   │   ├── clients/
+│   │   │   │   ├── [clientId]/page.tsx
+│   │   │   │   └── page.tsx
+│   │   │   ├── galleries/
+│   │   │   │   ├── [galleryId]/page.tsx
+│   │   │   │   └── page.tsx
+│   │   │   ├── projects/
+│   │   │   │   ├── [projectId]/page.tsx
+│   │   │   │   └── page.tsx
+│   │   │   ├── proofing/page.tsx
+│   │   │   ├── team/page.tsx
+│   │   │   ├── test-upload/
+│   │   │   │   ├── layout.tsx
+│   │   │   │   └── page.tsx
+│   │   │   ├── actions.ts
+│   │   │   └── page.tsx
+│   │   ├── forgot-password/
+│   │   │   ├── actions.ts
+│   │   │   └── page.tsx
+│   │   ├── login/
+│   │   │   ├── actions.ts
+│   │   │   └── page.tsx
+│   │   ├── share/[token]/page.tsx
+│   │   ├── signup/
+│   │   │   ├── actions.ts
+│   │   │   └── page.tsx
+│   │   ├── update-password/
+│   │   │   ├── actions.ts
+│   │   │   └── page.tsx
+│   │   ├── favicon.ico
+│   │   ├── globals.css
+│   │   ├── layout.tsx
+│   │   └── page.tsx
+│   ├── components/
+│   │   ├── calendar/
+│   │   │   ├── StudioCalendarWorkspace.tsx
+│   │   │   └── page.tsx
+│   │   ├── clients/
+│   │   │   ├── ClientDetailWorkspace.tsx
+│   │   │   └── ClientsWorkspace.tsx
+│   │   ├── galleries/
+│   │   │   ├── ClientEngagementReport.tsx
+│   │   │   ├── GalleriesWorkspace.tsx
+│   │   │   ├── GalleryActivityDashboard.tsx
+│   │   │   ├── GalleryCommentModeration.tsx
+│   │   │   ├── GalleryFaceConsentManager.tsx
+│   │   │   ├── GalleryFaceProcessing.tsx
+│   │   │   ├── GalleryPhotoGrid.tsx
+│   │   │   └── GalleryShareManager.tsx
+│   │   ├── layout/
+│   │   │   ├── Footer.tsx
+│   │   │   └── Header.tsx
+│   │   ├── notifications/NotificationCenter.tsx
+│   │   ├── projects/
+│   │   │   ├── ProjectDetailWorkspace.tsx
+│   │   │   ├── ProjectScheduleWorkspace.tsx
+│   │   │   ├── ProjectTasksWorkspace.tsx
+│   │   │   └── ProjectsWorkspace.tsx
+│   │   ├── proofing/ProofingWorkspace.tsx
+│   │   ├── public/PublicGallery.tsx
+│   │   └── studios/
+│   │       ├── StudioActivityDashboard.tsx
+│   │       ├── StudioTeamDirectory.tsx
+│   │       ├── UpcomingStudioSchedule.tsx
+│   │       └── useStudioMemberDirectory.ts
+│   ├── lib/
+│   │   ├── auth/studio-membership.ts
+│   │   ├── calendar/upcoming-schedule.ts
+│   │   ├── clients/status.ts
+│   │   ├── face-search/
+│   │   │   ├── provider.ts
+│   │   │   └── validation.ts
+│   │   ├── galleries/
+│   │   │   ├── photo-pagination.ts
+│   │   │   ├── shares.ts
+│   │   │   └── upload-progress.ts
+│   │   ├── notifications/
+│   │   │   ├── calendar-event-assignment.ts
+│   │   │   ├── client-created.ts
+│   │   │   ├── gallery-created.ts
+│   │   │   └── task-assignment.ts
+│   │   ├── projects/
+│   │   │   ├── query-validation.ts
+│   │   │   ├── task-deadlines.ts
+│   │   │   └── task-query-validation.ts
+│   │   ├── public-gallery/
+│   │   │   ├── activity-metadata.ts
+│   │   │   ├── activity.ts
+│   │   │   ├── rate-limit.ts
+│   │   │   ├── request-validation.ts
+│   │   │   └── visitor.ts
+│   │   ├── studios/members.ts
+│   │   └── supabase/
+│   │       ├── admin.ts
+│   │       ├── client.ts
+│   │       ├── proxy.ts
+│   │       ├── server.ts
+│   │       └── storage.ts
+│   └── proxy.ts
 ├── supabase/
-│   └── migrations/       # Versioned feature migrations
-├── assets/
-│   └── phototheory-workflow.svg
+│   └── migrations/
+│       ├── 202612280001_assign_face_embeddings_to_groups.sql
+│       ├── 202612280002_add_face_processing_core_rpcs.sql
+│       ├── 202612280003_harden_face_withdrawal_concurrency.sql
+│       ├── 202612280004_limit_claims_to_supported_face_jobs.sql
+│       ├── 202612290001_add_face_consent_evidence.sql
+│       ├── 202612290002_add_safe_face_job_retry.sql
+│       ├── 202612290003_add_face_group_review_state.sql
+│       ├── 202612290004_remove_selected_face_embedding.sql
+│       ├── 202612290005_allow_reprocessing_removed_face.sql
+│       ├── 202612290006_expire_face_consent_cleanup.sql
+│       └── 202612290007_reset_face_group_review_on_new_member.sql
+├── tests/
+│   ├── face-search-provider.test.mjs
+│   ├── face-search-validation.test.mjs
+│   └── studio-membership.test.mjs
+├── .gitignore
+├── AGENTS.md
+├── eslint.config.mjs
+├── next-env.d.ts
+├── next.config.ts
+├── package-lock.json
 ├── package.json
-└── README.md
+├── PROJECT_PROGRESS.md
+├── README.md
+└── tsconfig.json
 ~~~
+
 
 ## Development status
 
