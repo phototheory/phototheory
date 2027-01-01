@@ -78,6 +78,7 @@ export default function GalleryCullingWorkspace({
 
   const loadResults = useCallback(async () => {
     const next: Record<string, CullingResult> = {};
+    const activeJobs: string[] = [];
     let offset = 0;
 
     while (true) {
@@ -95,11 +96,18 @@ export default function GalleryCullingWorkspace({
         next[item.photo_id] = item;
       }
 
+      if (offset === 0 && Array.isArray(payload.activeJobs)) {
+        for (const job of payload.activeJobs as Array<{ id?: unknown }>) {
+          if (typeof job.id === "string") activeJobs.push(job.id);
+        }
+      }
+
       if (typeof payload.nextOffset !== "number") break;
       offset = payload.nextOffset;
     }
 
     setResults(next);
+    setActiveJobIds(activeJobs);
   }, [galleryId]);
 
   useEffect(() => {
