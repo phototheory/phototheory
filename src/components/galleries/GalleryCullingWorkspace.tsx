@@ -76,20 +76,28 @@ export default function GalleryCullingWorkspace({
   }, [galleryId]);
 
   const loadResults = useCallback(async () => {
-    const response = await fetch(
-      `/api/galleries/${galleryId}/culling`,
-      { cache: "no-store" }
-    );
-    const payload = await response.json();
-
-    if (!response.ok || !payload.success) {
-      throw new Error(payload.error || "Unable to load culling results.");
-    }
-
     const next: Record<string, CullingResult> = {};
-    for (const item of (Array.isArray(payload.results) ? payload.results : []) as CullingResult[]) {
-      next[item.photo_id] = item;
+    let offset = 0;
+
+    while (true) {
+      const response = await fetch(
+        `/api/galleries/${galleryId}/culling?offset=${offset}`,
+        { cache: "no-store" }
+      );
+      const payload = await response.json();
+
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || "Unable to load culling results.");
+      }
+
+      for (const item of (Array.isArray(payload.results) ? payload.results : []) as CullingResult[]) {
+        next[item.photo_id] = item;
+      }
+
+      if (typeof payload.nextOffset !== "number") break;
+      offset = payload.nextOffset;
     }
+
     setResults(next);
   }, [galleryId]);
 
