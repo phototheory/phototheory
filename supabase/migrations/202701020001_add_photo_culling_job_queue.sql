@@ -72,7 +72,7 @@ begin
     raise exception 'Invalid photo culling job request';
   end if;
 
-  if (select count(distinct item) from unnest(p_photo_ids) item) <> cardinality(p_photo_ids) then
+  if (select count(distinct input.photo_id) from unnest(p_photo_ids) as input(photo_id)) <> cardinality(p_photo_ids) then
     raise exception 'Duplicate photo IDs are not allowed';
   end if;
 
