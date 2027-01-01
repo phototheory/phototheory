@@ -25,6 +25,8 @@ This is a deterministic image-processing heuristic using the existing Sharp depe
 - Results are scoped to one gallery and studio.
 - Only active studio owners, admins, and photographers can start analysis or change decisions. Active studio members can view results.
 - Each request is limited to four selected photos. Each source image is limited to 25 MB and 80 megapixels.
+- Analysis is rate-limited per authenticated studio member and client IP to six requests per minute and 60 requests per hour. If the database rate-limit check is unavailable, analysis fails closed.
+- Culling result reads are paginated in 500-row pages so galleries with more than 2,000 analyzed photos are not silently truncated.
 
 ## Database setup
 
