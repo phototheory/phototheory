@@ -1,0 +1,80 @@
+name: Photo culling worker
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: phototheory-photo-culling-worker
+  cancel-in-progress: false
+
+jobs:
+  process-photo-culling-jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check scheduler configuration
+        id: config
+        env:
+          APP_URL: \${{ vars.PHOTOTHEORY_APP_URL }}
+          WORKER_SECRET: \${{ secrets.FACE_PROCESSING_WORKER_SECRET }}
+        shell: bash
+        run: |
+          if [[ -z "$APP_URL" || -z "$WORKER_SECRET" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Culling worker skipped. Configure PHOTOTHEORY_APP_URL and FACE_PROCESSING_WORKER_SECRET."
+            exit 0
+          fi
+          if [[ ! "$APP_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^?#]*)?$ ]]; then
+            echo "PHOTOTHEORY_APP_URL must be an HTTPS origin with an optional path and no query or fragment."
+            exit 1
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Process queued photo culling jobs
+        if: steps.config.outputs.configured == 'true'
+        env:
+          APP_URL: \${{ vars.PHOTOTHEORY_APP_URL }}
+          WORKER_SECRET: \${{ secrets.FACE_PROCESSING_WORKER_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_URL="\${APP_URL%/}"
+
+          for attempt in 1 2 3 4; do
+            response_file="$RUNNER_TEMP/photo-culling-response.json"
+            status="$(curl --silent --show-error --proto '=https' --tlsv1.2 \
+              --output "$response_file" \
+              --write-out "%{http_code}" \
+              --max-time 55 \
+              --request POST \
+              --header "Authorization: Bearer $WORKER_SECRET" \
+              "$APP_URL/api/internal/photo-culling/worker")"
+
+            if [[ "$status" == "503" ]]; then
+              echo "Photo culling worker is not configured."
+              exit 1
+            fi
+
+            if [[ ! "$status" =~ ^2[0-9][0-9]$ && "$status" != "500" ]]; then
+              echo "Photo culling worker returned HTTP $status."
+              cat "$response_file"
+              exit 1
+            fi
+
+            processed="$(jq -r '.processed // false' "$response_file")"
+            if [[ "$processed" != "true" ]]; then
+              echo "No queued photo culling jobs remain."
+              break
+            fi
+
+            retrying="$(jq -r '.retrying // false' "$response_file")"
+            if [[ "$status" == "500" && "$retrying" != "true" ]]; then
+              echo "A photo culling job failed permanently."
+              cat "$response_file"
+              exit 1
+            fi
+
+            echo "Handled one photo culling job (attempt $attempt of 4)."
+          done
