@@ -4,7 +4,6 @@ import {
   hasStudioRole,
   lookupActiveStudioMembership,
 } from "@/lib/auth/studio-membership";
-import { analyzePhotoBuffer, hammingDistance, MAX_CULLING_IMAGE_BYTES } from "@/lib/photo-culling/analysis";
 import { consumePublicRateLimit } from "@/lib/public-gallery/rate-limit";
 import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -84,23 +83,6 @@ async function enforceCullingRateLimit(
       { "Retry-After": "30" }
     );
   }
-}
-
-function isValidOriginalKey(key: unknown, studioId: string, galleryId: string) {
-  if (typeof key !== "string" || key.length > 512) return false;
-
-  const prefix = `${studioId}/${galleryId}/`;
-  if (!key.startsWith(prefix)) return false;
-
-  const filename = key.slice(prefix.length);
-  return (
-    filename.length > 0 &&
-    filename.length <= 255 &&
-    !filename.includes("/") &&
-    !filename.includes("\\") &&
-    !filename.includes("..") &&
-    !/[\u0000-\u001F\u007F]/.test(filename)
-  );
 }
 
 async function getGalleryAccess(galleryId: string) {
