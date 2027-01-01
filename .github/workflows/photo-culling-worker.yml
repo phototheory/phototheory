@@ -64,12 +64,19 @@ jobs:
             fi
 
             processed="$(jq -r '.processed // false' "$response_file")"
+            retrying="$(jq -r '.retrying // false' "$response_file")"
+
+            if [[ "$status" == "500" && "$processed" != "true" ]]; then
+              echo "The photo culling worker could not claim or recover a job."
+              cat "$response_file"
+              exit 1
+            fi
+
             if [[ "$processed" != "true" ]]; then
               echo "No queued photo culling jobs remain."
               break
             fi
 
-            retrying="$(jq -r '.retrying // false' "$response_file")"
             if [[ "$status" == "500" && "$retrying" != "true" ]]; then
               echo "A photo culling job failed permanently."
               cat "$response_file"
