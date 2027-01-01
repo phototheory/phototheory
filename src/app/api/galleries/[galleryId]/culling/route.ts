@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 const WRITE_ROLES = ["owner", "admin", "photographer"];
 const MAX_BATCH_SIZE = 4;
 const RESULT_PAGE_SIZE = 500;
+const MAX_TRACKED_JOB_IDS = 100;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i;
 
@@ -144,7 +145,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       const jobIds = jobIdsValue.split(",");
       if (
         jobIds.length < 1 ||
-        jobIds.length > MAX_BATCH_SIZE ||
+        jobIds.length > MAX_TRACKED_JOB_IDS ||
         jobIds.some((id) => !UUID_REGEX.test(id))
       ) {
         return jsonResponse({ success: false, error: "Invalid culling job IDs." }, 400);
