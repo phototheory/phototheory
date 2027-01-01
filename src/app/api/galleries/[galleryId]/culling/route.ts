@@ -186,9 +186,24 @@ export async function GET(request: NextRequest, context: RouteContext) {
     }
 
     const results = data ?? [];
+    const { data: activeJobs, error: activeJobsError } = await access.supabase
+      .from("photo_culling_jobs")
+      .select("id, photo_id")
+      .eq("studio_id", access.gallery.studio_id)
+      .eq("gallery_id", galleryId)
+      .in("status", ["queued", "processing"])
+      .order("created_at", { ascending: true })
+      .limit(100);
+
+    if (activeJobsError) {
+      console.error("Active photo culling jobs lookup failed:", activeJobsError);
+      return jsonResponse({ success: false, error: "Unable to load active photo analysis jobs." }, 500);
+    }
+
     return jsonResponse({
       success: true,
       results,
+      activeJobs: activeJobs ?? [],
       nextOffset: results.length === RESULT_PAGE_SIZE ? offset + RESULT_PAGE_SIZE : null,
     });
   } catch (error) {
