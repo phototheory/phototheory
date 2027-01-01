@@ -5,6 +5,7 @@ import {
   lookupActiveStudioMembership,
 } from "@/lib/auth/studio-membership";
 import { analyzePhotoBuffer, hammingDistance, MAX_CULLING_IMAGE_BYTES } from "@/lib/photo-culling/analysis";
+import { consumePublicRateLimit } from "@/lib/public-gallery/rate-limit";
 import { parsePublicJsonBody } from "@/lib/public-gallery/request-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -12,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 
 const WRITE_ROLES = ["owner", "admin", "photographer"];
 const MAX_BATCH_SIZE = 4;
+const RESULT_PAGE_SIZE = 500;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i;
 
@@ -19,14 +21,69 @@ type RouteContext = {
   params: Promise<{ galleryId: string }>;
 };
 
-function jsonResponse(body: Record<string, unknown>, status = 200) {
+function jsonResponse(
+  body: Record<string, unknown>,
+  status = 200,
+  extraHeaders: Record<string, string> = {}
+) {
   return NextResponse.json(body, {
     status,
     headers: {
       "Cache-Control": "private, no-store, max-age=0",
       Pragma: "no-cache",
+      ...extraHeaders,
     },
   });
+}
+
+async function enforceCullingRateLimit(
+  request: NextRequest,
+  userId: string,
+  studioId: string
+) {
+  try {
+    const token = `${studioId}:${userId}`;
+    const minute = await consumePublicRateLimit({
+      scope: "photo-culling-analysis-minute",
+      token,
+      request,
+      limit: 6,
+      windowSeconds: 60,
+    });
+
+    const result = minute.allowed
+      ? await consumePublicRateLimit({
+          scope: "photo-culling-analysis-hour",
+          token,
+          request,
+          limit: 60,
+          windowSeconds: 60 * 60,
+        })
+      : minute;
+
+    if (result.allowed) return null;
+
+    const retryAfter = Math.max(
+      1,
+      Math.ceil((new Date(result.resetAt).getTime() - Date.now()) / 1000)
+    );
+    return jsonResponse(
+      {
+        success: false,
+        error: "Photo analysis is temporarily rate limited. Please wait before trying again.",
+        retryAfterSeconds: retryAfter,
+      },
+      429,
+      { "Retry-After": String(retryAfter) }
+    );
+  } catch (error) {
+    console.error("Photo culling rate limit check failed:", error);
+    return jsonResponse(
+      { success: false, error: "Unable to verify the analysis rate limit. Please try again shortly." },
+      503,
+      { "Retry-After": "30" }
+    );
+  }
 }
 
 function isValidOriginalKey(key: unknown, studioId: string, galleryId: string) {
@@ -94,11 +151,17 @@ async function getGalleryAccess(galleryId: string) {
   return { supabase, user, gallery, membership };
 }
 
-export async function GET(_request: NextRequest, context: RouteContext) {
+export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { galleryId } = await context.params;
     const access = await getGalleryAccess(galleryId);
     if ("response" in access) return access.response;
+
+    const offsetValue = new URL(request.url).searchParams.get("offset") ?? "0";
+    const offset = Number(offsetValue);
+    if (!/^\d+$/.test(offsetValue) || !Number.isSafeInteger(offset) || offset < 0) {
+      return jsonResponse({ success: false, error: "Invalid results offset." }, 400);
+    }
 
     const { data, error } = await access.supabase
       .from("photo_culling_results")
@@ -106,14 +169,19 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       .eq("studio_id", access.gallery.studio_id)
       .eq("gallery_id", galleryId)
       .order("quality_score", { ascending: true })
-      .limit(2000);
+      .range(offset, offset + RESULT_PAGE_SIZE - 1);
 
     if (error) {
       console.error("Photo culling results lookup failed:", error);
       return jsonResponse({ success: false, error: "Unable to load culling results. Check that the photo culling migration has been applied." }, 500);
     }
 
-    return jsonResponse({ success: true, results: data ?? [] });
+    const results = data ?? [];
+    return jsonResponse({
+      success: true,
+      results,
+      nextOffset: results.length === RESULT_PAGE_SIZE ? offset + RESULT_PAGE_SIZE : null,
+    });
   } catch (error) {
     console.error("Photo culling GET failed:", error);
     return jsonResponse({ success: false, error: "Internal server error." }, 500);
@@ -149,6 +217,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return jsonResponse({ success: false, error: `Select between 1 and ${MAX_BATCH_SIZE} unique photos.` }, 400);
     }
 
+    const rateLimitResponse = await enforceCullingRateLimit(
+      request,
+      access.user.id,
+      access.gallery.studio_id
+    );
+    if (rateLimitResponse) return rateLimitResponse;
+
     const { data: photos, error: photosError } = await access.supabase
       .from("photos")
       .select("id, studio_id, gallery_id, storage_key, mime_type, file_size_bytes, processing_status")
@@ -166,24 +241,35 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return jsonResponse({ success: false, error: "One or more selected photos are unavailable." }, 404);
     }
 
-    const { data: previousResults, error: previousError } = await access.supabase
-      .from("photo_culling_results")
-      .select("photo_id, exact_hash, perceptual_hash, decision")
-      .eq("studio_id", access.gallery.studio_id)
-      .eq("gallery_id", galleryId)
-      .limit(2000);
+    const previousResults: Array<{
+      photo_id: string;
+      exact_hash: string;
+      perceptual_hash: string;
+      decision: "undecided" | "keep" | "reject";
+    }> = [];
+    for (let offset = 0; ; offset += RESULT_PAGE_SIZE) {
+      const { data: page, error: previousError } = await access.supabase
+        .from("photo_culling_results")
+        .select("photo_id, exact_hash, perceptual_hash, decision")
+        .eq("studio_id", access.gallery.studio_id)
+        .eq("gallery_id", galleryId)
+        .range(offset, offset + RESULT_PAGE_SIZE - 1);
 
-    if (previousError) {
-      console.error("Photo culling duplicate lookup failed:", previousError);
-      return jsonResponse({ success: false, error: "Unable to load existing culling results. Apply the photo culling migration first." }, 500);
+      if (previousError) {
+        console.error("Photo culling duplicate lookup failed:", previousError);
+        return jsonResponse({ success: false, error: "Unable to load existing culling results. Apply the photo culling migration first." }, 500);
+      }
+
+      previousResults.push(...(page ?? []));
+      if (!page || page.length < RESULT_PAGE_SIZE) break;
     }
 
-    const known = (previousResults ?? []).map((item) => ({
-      photoId: item.photo_id as string,
-      exactHash: item.exact_hash as string,
-      perceptualHash: item.perceptual_hash as string,
+    const known = previousResults.map((item) => ({
+      photoId: item.photo_id,
+      exactHash: item.exact_hash,
+      perceptualHash: item.perceptual_hash,
     }));
-    const decisions = new Map((previousResults ?? []).map((item) => [item.photo_id, item.decision]));
+    const decisions = new Map(previousResults.map((item) => [item.photo_id, item.decision]));
     const results: Record<string, unknown>[] = [];
     const failures: { photoId: string; error: string }[] = [];
 
