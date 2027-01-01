@@ -17,8 +17,8 @@ jobs:
       - name: Check scheduler configuration
         id: config
         env:
-          APP_URL: \${{ vars.PHOTOTHEORY_APP_URL }}
-          WORKER_SECRET: \${{ secrets.FACE_PROCESSING_WORKER_SECRET }}
+          APP_URL: ${{ vars.PHOTOTHEORY_APP_URL }}
+          WORKER_SECRET: ${{ secrets.FACE_PROCESSING_WORKER_SECRET }}
         shell: bash
         run: |
           if [[ -z "$APP_URL" || -z "$WORKER_SECRET" ]]; then
@@ -35,12 +35,12 @@ jobs:
       - name: Process queued photo culling jobs
         if: steps.config.outputs.configured == 'true'
         env:
-          APP_URL: \${{ vars.PHOTOTHEORY_APP_URL }}
-          WORKER_SECRET: \${{ secrets.FACE_PROCESSING_WORKER_SECRET }}
+          APP_URL: ${{ vars.PHOTOTHEORY_APP_URL }}
+          WORKER_SECRET: ${{ secrets.FACE_PROCESSING_WORKER_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
-          APP_URL="\${APP_URL%/}"
+          APP_URL="${APP_URL%/}"
 
           for attempt in 1 2 3 4; do
             response_file="$RUNNER_TEMP/photo-culling-response.json"
