@@ -169,6 +169,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       .eq("studio_id", access.gallery.studio_id)
       .eq("gallery_id", galleryId)
       .order("quality_score", { ascending: true })
+      .order("photo_id", { ascending: true })
       .range(offset, offset + RESULT_PAGE_SIZE - 1);
 
     if (error) {
@@ -253,6 +254,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         .select("photo_id, exact_hash, perceptual_hash, decision")
         .eq("studio_id", access.gallery.studio_id)
         .eq("gallery_id", galleryId)
+        .order("photo_id", { ascending: true })
         .range(offset, offset + RESULT_PAGE_SIZE - 1);
 
       if (previousError) {
