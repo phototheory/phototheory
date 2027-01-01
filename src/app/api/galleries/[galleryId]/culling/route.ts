@@ -157,6 +157,32 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const access = await getGalleryAccess(galleryId);
     if ("response" in access) return access.response;
 
+    const jobIdsValue = new URL(request.url).searchParams.get("jobIds");
+    if (jobIdsValue !== null) {
+      const jobIds = jobIdsValue.split(",");
+      if (
+        jobIds.length < 1 ||
+        jobIds.length > MAX_BATCH_SIZE ||
+        jobIds.some((id) => !UUID_REGEX.test(id))
+      ) {
+        return jsonResponse({ success: false, error: "Invalid culling job IDs." }, 400);
+      }
+
+      const { data: jobs, error: jobsError } = await access.supabase
+        .from("photo_culling_jobs")
+        .select("id, photo_id, status, attempts, error_message, created_at, completed_at")
+        .eq("studio_id", access.gallery.studio_id)
+        .eq("gallery_id", galleryId)
+        .in("id", jobIds);
+
+      if (jobsError) {
+        console.error("Photo culling job lookup failed:", jobsError);
+        return jsonResponse({ success: false, error: "Unable to load culling job status." }, 500);
+      }
+
+      return jsonResponse({ success: true, jobs: jobs ?? [] });
+    }
+
     const offsetValue = new URL(request.url).searchParams.get("offset") ?? "0";
     const offset = Number(offsetValue);
     if (!/^\d+$/.test(offsetValue) || !Number.isSafeInteger(offset) || offset < 0) {
@@ -225,155 +251,25 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
     if (rateLimitResponse) return rateLimitResponse;
 
-    const { data: photos, error: photosError } = await access.supabase
-      .from("photos")
-      .select("id, studio_id, gallery_id, storage_key, mime_type, file_size_bytes, processing_status")
-      .eq("studio_id", access.gallery.studio_id)
-      .eq("gallery_id", galleryId)
-      .eq("processing_status", "ready")
-      .in("id", photoIds);
-
-    if (photosError) {
-      console.error("Photo culling photo lookup failed:", photosError);
-      return jsonResponse({ success: false, error: "Unable to load selected photos." }, 500);
-    }
-
-    if (!photos || photos.length !== photoIds.length) {
-      return jsonResponse({ success: false, error: "One or more selected photos are unavailable." }, 404);
-    }
-
-    const previousResults: Array<{
-      photo_id: string;
-      exact_hash: string;
-      perceptual_hash: string;
-      decision: "undecided" | "keep" | "reject";
-    }> = [];
-    for (let offset = 0; ; offset += RESULT_PAGE_SIZE) {
-      const { data: page, error: previousError } = await access.supabase
-        .from("photo_culling_results")
-        .select("photo_id, exact_hash, perceptual_hash, decision")
-        .eq("studio_id", access.gallery.studio_id)
-        .eq("gallery_id", galleryId)
-        .order("photo_id", { ascending: true })
-        .range(offset, offset + RESULT_PAGE_SIZE - 1);
-
-      if (previousError) {
-        console.error("Photo culling duplicate lookup failed:", previousError);
-        return jsonResponse({ success: false, error: "Unable to load existing culling results. Apply the photo culling migration first." }, 500);
-      }
-
-      previousResults.push(...(page ?? []));
-      if (!page || page.length < RESULT_PAGE_SIZE) break;
-    }
-
-    const known = previousResults.map((item) => ({
-      photoId: item.photo_id,
-      exactHash: item.exact_hash,
-      perceptualHash: item.perceptual_hash,
-    }));
-    const decisions = new Map(previousResults.map((item) => [item.photo_id, item.decision]));
-    const results: Record<string, unknown>[] = [];
-    const failures: { photoId: string; error: string }[] = [];
-
     const admin = createAdminClient();
+    const { data, error } = await admin.rpc("enqueue_photo_culling_jobs", {
+      p_studio_id: access.gallery.studio_id,
+      p_gallery_id: galleryId,
+      p_photo_ids: photoIds,
+      p_requested_by: access.user.id,
+    });
 
-    for (const photo of photos) {
-      if (!isValidOriginalKey(photo.storage_key, access.gallery.studio_id, galleryId)) {
-        failures.push({ photoId: photo.id, error: "Photo storage path is invalid." });
-        continue;
-      }
-
-      if (
-        !["image/jpeg", "image/png", "image/webp"].includes(photo.mime_type) ||
-        !Number.isSafeInteger(photo.file_size_bytes) ||
-        photo.file_size_bytes < 1 ||
-        photo.file_size_bytes > MAX_CULLING_IMAGE_BYTES
-      ) {
-        failures.push({ photoId: photo.id, error: "Photo format or file size is not supported." });
-        continue;
-      }
-
-      // Storage reads use the server-only admin client only after the authenticated
-      // user's active membership and exact gallery/photo scope have been verified.
-      const { data: file, error: downloadError } = await admin.storage
-        .from("photo-originals")
-        .download(photo.storage_key);
-
-      if (downloadError || !file || file.size > MAX_CULLING_IMAGE_BYTES) {
-        failures.push({ photoId: photo.id, error: "Unable to retrieve the original photo." });
-        continue;
-      }
-
-      try {
-        const input = Buffer.from(await file.arrayBuffer());
-        const analysis = await analyzePhotoBuffer(input, photo.mime_type);
-        let duplicateOf: string | null = null;
-        let closestDistance = Number.POSITIVE_INFINITY;
-
-        for (const candidate of known) {
-          if (candidate.photoId === photo.id) continue;
-          if (candidate.exactHash === analysis.exactHash) {
-            duplicateOf = candidate.photoId;
-            closestDistance = 0;
-            break;
-          }
-          const distance = hammingDistance(candidate.perceptualHash, analysis.perceptualHash);
-          if (distance <= 4 && distance < closestDistance) {
-            duplicateOf = candidate.photoId;
-            closestDistance = distance;
-          }
-        }
-
-        const row = {
-          studio_id: access.gallery.studio_id,
-          gallery_id: galleryId,
-          photo_id: photo.id,
-          width: analysis.width,
-          height: analysis.height,
-          sharpness_score: analysis.sharpnessScore,
-          exposure_score: analysis.exposureScore,
-          resolution_score: analysis.resolutionScore,
-          quality_score: analysis.qualityScore,
-          flags: analysis.flags,
-          exact_hash: analysis.exactHash,
-          perceptual_hash: analysis.perceptualHash,
-          duplicate_of_photo_id: duplicateOf,
-          decision: decisions.get(photo.id) ?? "undecided",
-          analyzed_by: access.user.id,
-          analyzed_at: new Date().toISOString(),
-        };
-
-        const { data: saved, error: saveError } = await access.supabase
-          .from("photo_culling_results")
-          .upsert(row, { onConflict: "photo_id" })
-          .select("photo_id, width, height, sharpness_score, exposure_score, resolution_score, quality_score, flags, duplicate_of_photo_id, decision, analyzed_at")
-          .single();
-
-        if (saveError || !saved) {
-          console.error("Photo culling result save failed:", photo.id, saveError);
-          failures.push({ photoId: photo.id, error: "Unable to save this photo's analysis." });
-          continue;
-        }
-
-        known.push({
-          photoId: photo.id,
-          exactHash: analysis.exactHash,
-          perceptualHash: analysis.perceptualHash,
-        });
-        results.push(saved);
-      } catch (error) {
-        console.error("Photo culling analysis failed:", photo.id, error);
-        failures.push({ photoId: photo.id, error: "This image could not be analyzed." });
-      }
+    if (error || !data || typeof data !== "object" || !Array.isArray(data.jobs)) {
+      console.error("Photo culling job enqueue failed:", error);
+      return jsonResponse({ success: false, error: "Unable to queue photo analysis. Verify the photo culling job migration has been applied." }, 500);
     }
 
     return jsonResponse({
-      success: results.length > 0,
-      processed: results.length,
-      failed: failures.length,
-      results,
-      failures,
-    }, failures.length > 0 ? 207 : 200);
+      success: true,
+      queued: data.inserted ?? 0,
+      jobs: data.jobs,
+      message: "Photo analysis has been queued.",
+    }, 202);
   } catch (error) {
     console.error("Photo culling POST failed:", error);
     return jsonResponse({ success: false, error: "Internal server error." }, 500);
