@@ -44,6 +44,7 @@ export default function GalleryCullingWorkspace({
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
+  const [activeJobIds, setActiveJobIds] = useState<string[]>([]);
   const [savingPhotoId, setSavingPhotoId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -124,6 +125,61 @@ export default function GalleryCullingWorkspace({
     };
   }, [loadPhotos, loadResults]);
 
+  useEffect(() => {
+    if (activeJobIds.length === 0) return;
+
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function pollJobs() {
+      try {
+        const response = await fetch(
+          `/api/galleries/${galleryId}/culling?jobIds=${activeJobIds.join(",")}`,
+          { cache: "no-store" }
+        );
+        const payload = await response.json();
+
+        if (!response.ok || !payload.success || !Array.isArray(payload.jobs)) {
+          throw new Error(payload.error || "Unable to check photo analysis progress.");
+        }
+
+        if (!active) return;
+        const jobs = payload.jobs as Array<{ id: string; status: string; error_message?: string | null }>;
+        const finished = jobs.length === activeJobIds.length
+          && jobs.every((job) => job.status === "completed" || job.status === "failed");
+
+        if (finished) {
+          setActiveJobIds([]);
+          await loadResults();
+          const failed = jobs.filter((job) => job.status === "failed");
+          setNotice(
+            failed.length > 0
+              ? `Finished processing. ${jobs.length - failed.length} photo(s) analyzed, ${failed.length} failed.`
+              : `Successfully analyzed ${jobs.length} photo(s).`
+          );
+          if (failed.length > 0) {
+            setError("Some photos could not be analyzed. You can retry those photos.");
+          }
+          return;
+        }
+
+        setNotice("Photo analysis is queued or processing. You can continue reviewing this gallery.");
+        timer = setTimeout(() => { void pollJobs(); }, 5000);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Unable to check photo analysis progress.");
+          timer = setTimeout(() => { void pollJobs(); }, 10000);
+        }
+      }
+    }
+
+    void pollJobs();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeJobIds, galleryId, loadResults]);
+
   const summary = useMemo(() => {
     const rows = Object.values(results);
     return {
@@ -163,28 +219,23 @@ export default function GalleryCullingWorkspace({
       });
       const payload = await response.json();
 
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.error || "Photo analysis failed.");
+      if (!response.ok || !payload.success || !Array.isArray(payload.jobs)) {
+        throw new Error(payload.error || "Unable to queue photo analysis.");
       }
 
-      setResults((current) => {
-        const next = { ...current };
-        for (const item of (payload.results ?? []) as CullingResult[]) {
-          next[item.photo_id] = item;
-        }
-        return next;
-      });
+      const jobIds = payload.jobs
+        .map((job: Record<string, unknown>) => job.id)
+        .filter((id: unknown): id is string => typeof id === "string");
 
-      const processed = Number(payload.processed ?? 0);
-      const failed = Number(payload.failed ?? 0);
-      setNotice(
-        failed > 0
-          ? `Analyzed ${processed} photo(s). ${failed} could not be analyzed.`
-          : `Successfully analyzed ${processed} photo(s).`
-      );
+      if (jobIds.length === 0) {
+        throw new Error("No analysis jobs were returned. Please try again.");
+      }
+
+      setActiveJobIds(jobIds);
       setSelectedIds([]);
+      setNotice(`Queued ${jobIds.length} photo(s) for background analysis. Progress will update here.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Photo analysis failed.");
+      setError(err instanceof Error ? err.message : "Unable to queue photo analysis.");
     } finally {
       setAnalyzing(false);
     }
@@ -255,7 +306,7 @@ export default function GalleryCullingWorkspace({
         <div>
           <p className="text-sm font-medium text-[#252720]">Select photos to analyze</p>
           <p className="mt-1 text-xs text-[#77766F]">
-            Choose up to {MAX_SELECTION} photos per batch. Analysis runs on your server using the stored originals.
+            Choose up to {MAX_SELECTION} photos per batch. Analysis runs in the background using the stored originals.
           </p>
         </div>
         <button
