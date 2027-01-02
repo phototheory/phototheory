@@ -153,20 +153,29 @@ export default function GalleryCullingWorkspace({
 
         if (!active) return;
         const jobs = payload.jobs as Array<{ id: string; status: string; error_message?: string | null }>;
-        const finished = jobs.length === activeJobIds.length
-          && jobs.every((job) => job.status === "completed" || job.status === "failed");
+        const finished = jobs.every(
+          (job) => job.status === "completed" || job.status === "failed"
+        );
 
         if (finished) {
-          setActiveJobIds([]);
+          setActiveJobIds((current) =>
+            current.filter((id) => !activeJobIds.includes(id))
+          );
           await loadResults();
           const failed = jobs.filter((job) => job.status === "failed");
-          setNotice(
-            failed.length > 0
-              ? `Finished processing. ${jobs.length - failed.length} photo(s) analyzed, ${failed.length} failed.`
-              : `Successfully analyzed ${jobs.length} photo(s).`
-          );
+          const missingCount = Math.max(0, activeJobIds.length - jobs.length);
+
           if (failed.length > 0) {
+            setNotice(
+              `Finished processing. ${jobs.length - failed.length} photo(s) analyzed, ${failed.length} failed.`
+            );
             setError("Some photos could not be analyzed. You can retry those photos.");
+          } else if (missingCount > 0) {
+            setNotice(
+              `Finished checking the queue. ${missingCount} job(s) were no longer available, possibly because their photos were removed.`
+            );
+          } else {
+            setNotice(`Successfully analyzed ${jobs.length} photo(s).`);
           }
           return;
         }
@@ -239,7 +248,9 @@ export default function GalleryCullingWorkspace({
         throw new Error("No analysis jobs were returned. Please try again.");
       }
 
-      setActiveJobIds(jobIds);
+      setActiveJobIds((current) =>
+        Array.from(new Set([...current, ...jobIds]))
+      );
       setSelectedIds([]);
       setNotice(`Queued ${jobIds.length} photo(s) for background analysis. Progress will update here.`);
     } catch (err) {
