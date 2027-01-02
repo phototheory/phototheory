@@ -126,8 +126,11 @@ export async function POST(request: NextRequest) {
     const input = Buffer.from(await file.arrayBuffer());
     const analysis = await analyzePhotoBuffer(input, photo.mime_type);
 
-    const known: Array<{ photoId: string; exactHash: string; perceptualHash: string }> = [];
-    for (let offset = 0; ; offset += 500) {
+    let duplicateOf: string | null = null;
+    let closestDistance = Number.POSITIVE_INFINITY;
+
+    // Compare one database page at a time so memory use stays bounded for large galleries.
+    scan: for (let offset = 0; ; offset += 500) {
       const { data: page, error: lookupError } = await admin
         .from("photo_culling_results")
         .select("photo_id, exact_hash, perceptual_hash")
@@ -136,28 +139,23 @@ export async function POST(request: NextRequest) {
         .order("photo_id", { ascending: true })
         .range(offset, offset + 499);
       if (lookupError) throw new Error("Unable to compare against existing gallery analyses.");
-      known.push(...(page ?? []).map((item) => ({
-        photoId: item.photo_id,
-        exactHash: item.exact_hash,
-        perceptualHash: item.perceptual_hash,
-      })));
-      if (!page || page.length < 500) break;
-    }
 
-    let duplicateOf: string | null = null;
-    let closestDistance = Number.POSITIVE_INFINITY;
-    for (const candidateResult of known) {
-      if (candidateResult.photoId === job.photo_id) continue;
-      if (candidateResult.exactHash === analysis.exactHash) {
-        duplicateOf = candidateResult.photoId;
-        closestDistance = 0;
-        break;
+      for (const candidateResult of page ?? []) {
+        if (candidateResult.photo_id === job.photo_id) continue;
+        if (candidateResult.exact_hash === analysis.exactHash) {
+          duplicateOf = candidateResult.photo_id;
+          closestDistance = 0;
+          break scan;
+        }
+
+        const distance = hammingDistance(candidateResult.perceptual_hash, analysis.perceptualHash);
+        if (distance <= 4 && distance < closestDistance) {
+          duplicateOf = candidateResult.photo_id;
+          closestDistance = distance;
+        }
       }
-      const distance = hammingDistance(candidateResult.perceptualHash, analysis.perceptualHash);
-      if (distance <= 4 && distance < closestDistance) {
-        duplicateOf = candidateResult.photoId;
-        closestDistance = distance;
-      }
+
+      if (!page || page.length < 500) break;
     }
 
     const { data: previous, error: previousError } = await admin
@@ -191,7 +189,7 @@ export async function POST(request: NextRequest) {
       }, { onConflict: "photo_id" });
     if (saveError) throw new Error("Unable to save the culling analysis.");
 
-    const { error: completeError } = await admin
+    const { data: completedJob, error: completeError } = await admin
       .from("photo_culling_jobs")
       .update({
         status: "completed",
@@ -200,21 +198,28 @@ export async function POST(request: NextRequest) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", job.id)
-      .eq("status", "processing");
-    if (completeError) throw new Error("Analysis saved but the job status could not be completed.");
+      .eq("status", "processing")
+      .select("id")
+      .maybeSingle();
+    if (completeError || !completedJob) {
+      throw new Error("Analysis saved but the job status could not be completed.");
+    }
 
     return response({ success: true, processed: true, jobId: job.id, photoId: job.photo_id });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown culling worker error.";
     console.error("Photo culling worker failed:", job.id, message);
     const retry = job.attempts < job.max_attempts;
-    await admin.from("photo_culling_jobs").update({
+    const { error: retryError } = await admin.from("photo_culling_jobs").update({
       status: retry ? "queued" : "failed",
       error_message: message.slice(0, 500),
       started_at: null,
       completed_at: retry ? null : new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }).eq("id", job.id).eq("status", "processing");
+    if (retryError) {
+      console.error("Unable to update failed photo culling job:", job.id, retryError);
+    }
     return response({
       success: false,
       processed: true,
