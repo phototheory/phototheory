@@ -1,5 +1,6 @@
 
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -84,14 +85,25 @@ async function GalleryPageContent({ params }: Props) {
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-[#171717]">
-          {gallery.title}
-        </h1>
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-[#171717]">
+            {gallery.title}
+          </h1>
 
-        <p className="mt-1 text-sm text-[#77766f]">
-          Manage your gallery, photos and client access.
-        </p>
+          <p className="mt-1 text-sm text-[#77766f]">
+            Manage your gallery, photos and client access.
+          </p>
+        </div>
+
+        {canManageShares && (
+          <Link
+            href={`/dashboard/galleries/${gallery.id}/culling`}
+            className="inline-flex items-center justify-center border border-[#34483B] px-5 py-3 text-xs font-medium tracking-wider text-[#34483B] transition hover:bg-white"
+          >
+            AI PHOTO CULLING
+          </Link>
+        )}
       </div>
 
       {canManageShares && (
